@@ -56,6 +56,7 @@ As an admin, I want to publish an event without making it live on the site until
 - No paid utilities.
 - Include standard OWASP-oriented security controls and denial-of-service mitigations appropriate for a small community site.
 - Development proceeds in phases.
+- Minimum project test coverage is 85%; target coverage is 90%.
 
 ## Proposed architecture
 
@@ -187,6 +188,7 @@ Acceptance criteria:
 - Auth and mutation endpoints have rate limits.
 - Docker Compose bootstrapping is documented.
 - Test/build/lint commands are documented and pass locally.
+- Coverage enforcement is configured at the 85% minimum, with 90% as the project target.
 
 ## Freeware/open-source dependency direction
 

@@ -1,0 +1,590 @@
+/*
+ * Lets Meet & Eat — global styles.
+ * Tokens follow DESIGN.md: warm neutral canvas, white cards, Meet Green for
+ * actions, measured Club Purple accents, Shadow Hills Slate structure.
+ */
+
+:root {
+  --meet-green: #8cc540;
+  --meet-green-deep: #4c7a18; /* darkened for contrast-safe text/controls */
+  --club-purple: #8e3c97;
+  --club-purple-deep: #6d2b75;
+  --shadow-slate: #0f3653;
+  --pale-table-green: #e7f4d8;
+  --warm-neutral: #f7f8f4;
+  --card-white: #ffffff;
+  --primary-ink: #17202a;
+  --secondary-ink: #4c565f; /* deepened from #5c6670 for 4.5:1 on white */
+  --divider: #d8ddd3;
+  --danger-ink: #8c2f1b;
+
+  --card-radius: 10px;
+  --card-shadow: 0 1px 3px rgba(23, 32, 42, 0.12);
+  --max-content: 68rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 18px; /* senior-friendly base size */
+}
+
+body {
+  margin: 0;
+  background: var(--warm-neutral);
+  color: var(--primary-ink);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+/* Browser surfaces: selection, caret, and focus all carry the palette. */
+::selection {
+  background: var(--pale-table-green);
+  color: var(--primary-ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--club-purple);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+a {
+  color: var(--shadow-slate);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--club-purple-deep);
+}
+
+h1,
+h2,
+h3 {
+  color: var(--shadow-slate);
+  line-height: 1.2;
+  text-wrap: balance;
+  margin: 0 0 0.5rem;
+}
+
+h1 {
+  font-size: 2rem;
+}
+
+h2 {
+  font-size: 1.45rem;
+  margin-top: 2.5rem; /* more space above a heading than below */
+}
+
+h3 {
+  font-size: 1.15rem;
+}
+
+p {
+  margin: 0 0 1rem;
+  max-width: 70ch;
+}
+
+/* ---------- Header ---------- */
+
+.site-header {
+  background: var(--card-white);
+  border-bottom: 1px solid var(--divider);
+}
+
+.site-header-inner {
+  max-width: var(--max-content);
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-decoration: none;
+}
+
+.brand-logo {
+  height: 56px;
+  width: auto;
+  display: block;
+}
+
+.brand-community {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--secondary-ink);
+  font-size: 0.85rem;
+  line-height: 1.3;
+}
+
+.brand-community-logo {
+  height: 40px;
+  width: auto;
+  display: block;
+}
+
+.site-nav {
+  margin-left: auto;
+}
+
+.site-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.site-nav a {
+  display: inline-block;
+  padding: 0.65rem 1rem; /* generous touch target */
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--shadow-slate);
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+.site-nav a:hover {
+  background: var(--pale-table-green);
+  color: var(--shadow-slate);
+}
+
+.site-nav a[aria-current="page"] {
+  background: var(--shadow-slate);
+  color: #ffffff;
+}
+
+/* ---------- Layout ---------- */
+
+.page-main {
+  max-width: var(--max-content);
+  margin: 0 auto;
+  padding: 1rem 1rem 3rem;
+}
+
+.page-title {
+  margin-top: 1.5rem;
+}
+
+/* ---------- Demo labelling ---------- */
+
+.demo-note {
+  background: var(--pale-table-green);
+  border: 1px solid var(--divider);
+  border-radius: var(--card-radius);
+  padding: 0.75rem 1rem;
+  font-size: 0.95rem;
+  color: var(--primary-ink);
+  margin: 1rem 0;
+}
+
+.demo-tag {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--club-purple-deep);
+  border: 2px solid var(--club-purple);
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  display: inline-block;
+  font-size: 1.1rem;
+  font-weight: 700;
+  padding: 0.8rem 1.6rem;
+  border-radius: 999px;
+  border: none;
+  cursor: pointer;
+  text-decoration: none;
+  text-align: center;
+}
+
+.button-primary {
+  background: var(--meet-green-deep);
+  color: #ffffff;
+}
+
+.button-primary:hover {
+  background: #3f6812;
+  color: #ffffff;
+}
+
+.button-secondary {
+  background: var(--card-white);
+  color: var(--shadow-slate);
+  border: 2px solid var(--shadow-slate);
+}
+
+.button-secondary:hover {
+  background: var(--pale-table-green);
+  color: var(--shadow-slate);
+}
+
+.button-disabled,
+.button[disabled] {
+  background: var(--divider);
+  color: var(--secondary-ink);
+  cursor: not-allowed;
+}
+
+/* ---------- Upcoming events banner ---------- */
+
+.events-banner {
+  margin: 1.5rem 0 0;
+}
+
+.events-banner h2 {
+  margin-top: 0;
+}
+
+.events-banner-track {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding: 0.25rem 0.25rem 0.75rem;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.event-chip {
+  scroll-snap-align: start;
+  flex: 0 0 auto;
+  min-width: 15rem;
+  background: var(--card-white);
+  border: 1px solid var(--divider);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 0.9rem 1.1rem;
+  text-decoration: none;
+  color: var(--primary-ink);
+}
+
+.event-chip:hover {
+  border-color: var(--club-purple);
+}
+
+.event-chip-date,
+.event-chip-title,
+.event-chip-place {
+  display: block;
+}
+
+.event-chip-date {
+  font-weight: 700;
+  color: var(--club-purple-deep);
+  font-size: 0.95rem;
+}
+
+.event-chip-title {
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--shadow-slate);
+  margin-top: 0.15rem;
+}
+
+.event-chip-place {
+  color: var(--secondary-ink);
+  font-size: 0.92rem;
+  margin-top: 0.15rem;
+}
+
+/* ---------- Next event highlight ---------- */
+
+.next-event-card {
+  background: var(--card-white);
+  border: 1px solid var(--divider);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 1.5rem;
+  margin-top: 1rem;
+}
+
+.next-event-card h3 {
+  margin-top: 0;
+  font-size: 1.6rem;
+}
+
+.event-facts {
+  list-style: none;
+  margin: 0.75rem 0 1.25rem;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.event-facts li {
+  font-size: 1.05rem;
+}
+
+.event-facts .fact-label {
+  font-weight: 700;
+  color: var(--shadow-slate);
+}
+
+.availability-open {
+  color: var(--meet-green-deep);
+  font-weight: 700;
+}
+
+.availability-full {
+  color: var(--danger-ink);
+  font-weight: 700;
+}
+
+.signup-placeholder-note {
+  font-size: 0.95rem;
+  color: var(--secondary-ink);
+  margin-top: 0.5rem;
+}
+
+/* ---------- Calendar ---------- */
+
+.calendar-card {
+  background: var(--card-white);
+  border: 1px solid var(--divider);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 1.25rem;
+  margin-top: 1rem;
+}
+
+.calendar-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.calendar-heading h3 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.calendar-weekday {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--secondary-ink);
+  text-align: center;
+  padding: 0.25rem 0;
+}
+
+.calendar-cell {
+  min-height: 5rem;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  padding: 0.3rem 0.35rem;
+  background: var(--card-white);
+}
+
+.calendar-cell-outside {
+  background: var(--warm-neutral);
+  color: var(--secondary-ink);
+}
+
+.calendar-cell-today {
+  border: 2px solid var(--meet-green-deep);
+}
+
+.calendar-day-number {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.calendar-event-pill {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--shadow-slate);
+  background: var(--pale-table-green);
+  border-radius: 4px;
+  padding: 0.15rem 0.3rem;
+  text-decoration: none;
+}
+
+.calendar-event-pill:hover {
+  background: var(--meet-green);
+  color: var(--primary-ink);
+}
+
+/* Phone-friendly list fallback: shown on narrow screens, grid hidden. */
+.calendar-list {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.calendar-list li {
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--divider);
+  font-size: 1rem;
+}
+
+.calendar-list .calendar-list-date {
+  font-weight: 700;
+  color: var(--club-purple-deep);
+}
+
+@media (max-width: 560px) {
+  .calendar-grid {
+    display: none;
+  }
+
+  .calendar-list {
+    display: block;
+  }
+}
+
+/* ---------- Homepage lower content ---------- */
+
+.content-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+
+@media (max-width: 800px) {
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.content-card {
+  background: var(--card-white);
+  border: 1px solid var(--divider);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 1.25rem;
+}
+
+/* ---------- Event detail ---------- */
+
+.event-detail-card {
+  background: var(--card-white);
+  border: 1px solid var(--divider);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  padding: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.event-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 1.25rem;
+}
+
+/* ---------- Footer ---------- */
+
+.site-footer {
+  background: var(--shadow-slate);
+  color: #ffffff;
+  margin-top: 3rem;
+}
+
+.site-footer-inner {
+  max-width: var(--max-content);
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  font-size: 0.95rem;
+}
+
+.site-footer a {
+  color: #ffffff;
+  text-underline-offset: 3px;
+}
+
+.site-footer .footer-note {
+  color: #cfd9e2;
+}
+
+/* ---------- Phone responsiveness ---------- */
+
+@media (max-width: 640px) {
+  html {
+    font-size: 17px;
+  }
+
+  .site-nav {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .site-nav ul {
+    gap: 0.15rem;
+  }
+
+  .site-nav a {
+    padding: 0.6rem 0.8rem;
+  }
+
+  .brand-logo {
+    height: 44px;
+  }
+
+  .brand-community-logo {
+    height: 32px;
+  }
+
+  h1 {
+    font-size: 1.6rem;
+  }
+
+  .button {
+    width: 100%;
+    padding: 0.9rem 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+.event-facts-detail {
+  margin-top: 1rem;
+}
+
+.calendar-back-link {
+  margin-top: 1.5rem;
+}
