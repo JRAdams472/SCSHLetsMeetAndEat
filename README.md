@@ -9,12 +9,18 @@ The site is built for a senior community: large readable text, strong contrast,
 plain language, and predictable navigation are requirements, not decoration.
 It is a responsive web application that works on phones as well as computers.
 
-## Project status: Phase 1 — Infrastructure scaffold
+## Project status: Phase 2 — Backend domain and API
 
-Phase 1 delivers the project skeleton only: a Go backend with a health endpoint,
-a Next.js frontend shell, local email capture, and Docker Compose orchestration.
-Features such as event listings, signups, calendars, and the admin CMS are
-**planned but not yet implemented**. Do not expect them in this phase.
+Phase 1 delivered the project skeleton: a Go backend, a Next.js frontend shell,
+local email capture, and Docker Compose orchestration. Phase 2 adds the backend
+domain API: password-based accounts, server-side sessions, CSRF protection,
+admin user management, event CRUD, scheduled publication, capacity-enforced
+signups, sanitized Markdown rendering, CMS content storage, and reminder email
+queueing.
+
+The frontend is still the Phase 1 visual shell. Wiring these APIs into the
+public site is Phase 3; the senior-friendly admin interface is Phase 4. SMTP
+sending for queued reminders is Phase 5.
 
 ## Technology stack
 
@@ -38,7 +44,9 @@ running on your machine.
    cp .env.example .env
    ```
    Open `.env` and replace `SESSION_SECRET` with any long random string.
-   (On a machine with openssl: `openssl rand -base64 48`.)
+   (On a machine with openssl: `openssl rand -base64 48`.) For first-time
+   setup, optionally set `BOOTSTRAP_ADMIN_EMAIL` to the email address that
+   should become the first administrator, then remove it after registering.
 
 2. Build and start everything:
    ```bash
@@ -130,12 +138,13 @@ are recorded in `docs/phase-1-proof.md`.
 ## Project links
 
 - Linear team/project: **MPE / MeetAndEat** — MVP parent ticket **MPE-327**
-- This phase: **MPE-328 — Phase 1 infrastructure** (branch `MPE-328-phase-1-infrastructure`)
+- Current phase: **MPE-329 — Phase 2 backend domain and API** (branch `MPE-329-phase-2-backend-api`)
 - GitHub: this repository — use pull requests against `main`; never push
   implementation commits directly to `main`.
 
 ## Documentation
 
+- `docs/api.md` — versioned backend API contract, auth, CSRF, events, signups, CMS content
 - `docs/operations.md` — environment variables, ports, data volume, backups, security baseline
 - `docs/megaplan.md` — full MVP plan
 - `docs/phase-1-proof.md` — phase 1 verification evidence template

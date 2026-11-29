@@ -177,6 +177,7 @@ Deliverables:
 - Mailpit local testing flow and SMTP production configuration documentation.
 - Rate limiting and basic abuse controls.
 - Security headers and OWASP-oriented review.
+- Caddy reverse proxy in front of the stack for production TLS: automatic Let's Encrypt certificate provisioning and renewal, HTTP-to-HTTPS redirect, modern TLS defaults. Chosen over nginx because it is freeware (Apache 2.0), needs no certbot sidecar or renewal plumbing, and keeps operations simple for a small community site. Local development stays plain HTTP.
 - Accessibility pass.
 - End-to-end verification in Docker Compose.
 - README deployment and operations documentation.
