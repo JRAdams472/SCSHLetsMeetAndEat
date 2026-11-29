@@ -1,0 +1,3 @@
+# Go tooling emits LF; keep Go source LF even on Windows checkouts.
+*.go text eol=lf
+*.sh text eol=lf

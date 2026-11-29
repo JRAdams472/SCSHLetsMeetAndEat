@@ -5,10 +5,17 @@ services:
       dockerfile: Dockerfile
     container_name: meetandeat-backend
     environment:
-      - DATABASE_PATH=/data/meetandeat.db
+      - DATABASE_PATH=${DATABASE_PATH:-/data/meetandeat.db}
       - PORT=8080
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET in .env (see .env.example)}
+      - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL:-}
+      - RATE_LIMIT_GLOBAL_RPS=${RATE_LIMIT_GLOBAL_RPS:-20}
+      - RATE_LIMIT_GLOBAL_BURST=${RATE_LIMIT_GLOBAL_BURST:-40}
+      - RATE_LIMIT_AUTH_RPS=${RATE_LIMIT_AUTH_RPS:-0.1}
+      - RATE_LIMIT_AUTH_BURST=${RATE_LIMIT_AUTH_BURST:-5}
+      - RATE_LIMIT_MUTATION_RPS=${RATE_LIMIT_MUTATION_RPS:-1}
+      - RATE_LIMIT_MUTATION_BURST=${RATE_LIMIT_MUTATION_BURST:-10}
       - SMTP_HOST=mailpit
       - SMTP_PORT=1025
       - SMTP_FROM=${SMTP_FROM:-no-reply@meetandeat.local}

@@ -1,0 +1,94 @@
+package api
+
+import (
+	"crypto/subtle"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/auth"
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
+)
+
+var errUnauthenticated = errors.New("unauthenticated")
+
+func (a *API) authenticate(w http.ResponseWriter, r *http.Request) (store.User, store.Session, bool) {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "please sign in")
+		return store.User{}, store.Session{}, false
+	}
+
+	session, err := a.store.SessionByID(r.Context(), auth.TokenHash(cookie.Value))
+	if err != nil || session.ExpiresAt.Before(a.now()) {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "your sign-in has expired")
+		return store.User{}, store.Session{}, false
+	}
+
+	user, err := a.store.UserByID(r.Context(), session.UserID)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "please sign in")
+		return store.User{}, store.Session{}, false
+	}
+	if user.Disabled {
+		writeError(w, http.StatusForbidden, "account_disabled", "this account has been disabled")
+		return store.User{}, store.Session{}, false
+	}
+
+	if requiresCSRF(r.Method) && !validCSRF(r.Header.Get("X-CSRF-Token"), session.CSRFToken) {
+		writeError(w, http.StatusForbidden, "invalid_csrf", "missing or invalid CSRF token")
+		return store.User{}, store.Session{}, false
+	}
+
+	return user, session, true
+}
+
+func (a *API) requireAdmin(w http.ResponseWriter, r *http.Request) (store.User, bool) {
+	user, _, ok := a.authenticate(w, r)
+	if !ok {
+		return store.User{}, false
+	}
+	if user.Role != "admin" {
+		writeError(w, http.StatusForbidden, "forbidden", "administrator access is required")
+		return store.User{}, false
+	}
+	return user, true
+}
+
+func requiresCSRF(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	default:
+		return true
+	}
+}
+
+func validCSRF(got, want string) bool {
+	return got != "" && want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+func (a *API) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		Expires:  expires,
+		HttpOnly: true,
+		Secure:   a.secureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (a *API) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		Expires:  time.Unix(0, 0),
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   a.secureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+}

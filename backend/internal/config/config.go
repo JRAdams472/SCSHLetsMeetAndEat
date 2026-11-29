@@ -26,9 +26,28 @@ type Config struct {
 	// SessionSecret is the secret material reserved for signing login sessions.
 	// Production startup rejects missing or short values. Env: SESSION_SECRET.
 	SessionSecret string
+	// BootstrapAdminEmail optionally grants administrator role when that email
+	// registers. It is intended only for initial deployment setup.
+	// Env: BOOTSTRAP_ADMIN_EMAIL.
+	BootstrapAdminEmail string
 	// ShutdownTimeout bounds graceful shutdown of the HTTP server.
 	// Env: SHUTDOWN_TIMEOUT_SECONDS (default 10).
 	ShutdownTimeout time.Duration
+	// RateLimitGlobalRPS and RateLimitGlobalBurst configure the per-IP token
+	// bucket applied to every request. Env: RATE_LIMIT_GLOBAL_RPS (default 20),
+	// RATE_LIMIT_GLOBAL_BURST (default 40).
+	RateLimitGlobalRPS   float64
+	RateLimitGlobalBurst float64
+	// RateLimitAuthRPS and RateLimitAuthBurst configure the strictest per-IP
+	// bucket applied to authentication endpoints. Env: RATE_LIMIT_AUTH_RPS
+	// (default 0.1), RATE_LIMIT_AUTH_BURST (default 5).
+	RateLimitAuthRPS   float64
+	RateLimitAuthBurst float64
+	// RateLimitMutationRPS and RateLimitMutationBurst configure the per-IP
+	// bucket applied to non-auth API mutations. Env: RATE_LIMIT_MUTATION_RPS
+	// (default 1), RATE_LIMIT_MUTATION_BURST (default 10).
+	RateLimitMutationRPS   float64
+	RateLimitMutationBurst float64
 }
 
 // Load reads configuration from the process environment, applying safe
@@ -37,12 +56,19 @@ func Load() Config {
 	env := getenv("ENVIRONMENT", "development")
 
 	cfg := Config{
-		Port:            getenv("PORT", "8080"),
-		DatabasePath:    getenv("DATABASE_PATH", "./data/meetandeat.db"),
-		Environment:     env,
-		EnableHSTS:      strings.EqualFold(env, "production"),
-		SessionSecret:   os.Getenv("SESSION_SECRET"),
-		ShutdownTimeout: 10 * time.Second,
+		Port:                   getenv("PORT", "8080"),
+		DatabasePath:           getenv("DATABASE_PATH", "./data/meetandeat.db"),
+		Environment:            env,
+		EnableHSTS:             strings.EqualFold(env, "production"),
+		SessionSecret:          os.Getenv("SESSION_SECRET"),
+		BootstrapAdminEmail:    os.Getenv("BOOTSTRAP_ADMIN_EMAIL"),
+		ShutdownTimeout:        10 * time.Second,
+		RateLimitGlobalRPS:     20,
+		RateLimitGlobalBurst:   40,
+		RateLimitAuthRPS:       0.1,
+		RateLimitAuthBurst:     5,
+		RateLimitMutationRPS:   1,
+		RateLimitMutationBurst: 10,
 	}
 
 	if v, ok := lookupBool("ENABLE_HSTS"); ok {
@@ -53,7 +79,26 @@ func Load() Config {
 		cfg.ShutdownTimeout = time.Duration(secs) * time.Second
 	}
 
+	cfg.RateLimitGlobalRPS = getenvFloat("RATE_LIMIT_GLOBAL_RPS", cfg.RateLimitGlobalRPS)
+	cfg.RateLimitGlobalBurst = getenvFloat("RATE_LIMIT_GLOBAL_BURST", cfg.RateLimitGlobalBurst)
+	cfg.RateLimitAuthRPS = getenvFloat("RATE_LIMIT_AUTH_RPS", cfg.RateLimitAuthRPS)
+	cfg.RateLimitAuthBurst = getenvFloat("RATE_LIMIT_AUTH_BURST", cfg.RateLimitAuthBurst)
+	cfg.RateLimitMutationRPS = getenvFloat("RATE_LIMIT_MUTATION_RPS", cfg.RateLimitMutationRPS)
+	cfg.RateLimitMutationBurst = getenvFloat("RATE_LIMIT_MUTATION_BURST", cfg.RateLimitMutationBurst)
+
 	return cfg
+}
+
+func getenvFloat(key string, fallback float64) float64 {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f <= 0 {
+		return fallback
+	}
+	return f
 }
 
 // IsProduction reports whether the configured environment is production.

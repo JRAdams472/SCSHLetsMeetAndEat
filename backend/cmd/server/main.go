@@ -59,7 +59,7 @@ func runWithSignals(stop <-chan os.Signal) error {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           server.NewHandler(cfg),
+		Handler:           server.NewHandlerWithDB(cfg, database),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
