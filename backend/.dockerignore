@@ -1,0 +1,6 @@
+data/
+coverage.out
+*.db
+*.db-shm
+*.db-wal
+.git
