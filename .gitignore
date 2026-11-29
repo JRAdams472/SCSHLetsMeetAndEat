@@ -1,0 +1,27 @@
+# Secrets and local machine config
+.devin/*.local.json
+.env
+.env.*
+!.env.example
+
+# Dependencies and builds
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+coverage.out
+*.test-results/
+playwright-report/
+
+# Data/runtime state
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.log
