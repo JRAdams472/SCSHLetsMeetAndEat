@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.2.1
 	github.com/go-webauthn/webauthn v0.17.4
 	github.com/microcosm-cc/bluemonday v1.0.27
-	github.com/yuin/goldmark v1.7.17
+	github.com/yuin/goldmark v1.8.7
 	golang.org/x/crypto v0.58.0
 	golang.org/x/net v0.62.0
 	golang.org/x/term v0.47.0
