@@ -452,9 +452,22 @@ func TestPasskeyBeginEndpointsIssueChallenges(t *testing.T) {
 	_ = auth
 
 	// Registration begin issues a creation challenge for the signed-in member.
-	begin := member.doJSON(http.MethodPost, "/api/v1/auth/passkeys/register/begin", map[string]any{}, true)
+	begin := member.doJSONWithHeaders(http.MethodPost, "/api/v1/auth/passkeys/register/begin", map[string]any{}, true, map[string]string{
+		"X-Forwarded-Host": "meetandeat.example.org",
+	})
 	requireStatus(t, begin, http.StatusOK)
 	requireJSONKeys(t, begin, "publicKey", "challenge", "rp", "user")
+	var creation struct {
+		PublicKey struct {
+			RelyingParty struct {
+				ID string `json:"id"`
+			} `json:"rp"`
+		} `json:"publicKey"`
+	}
+	begin.decode(t, &creation)
+	if creation.PublicKey.RelyingParty.ID != "meetandeat.example.org" {
+		t.Fatalf("rp.id = %q, want forwarded public host", creation.PublicKey.RelyingParty.ID)
+	}
 
 	// Assertion begin requires an enrolled passkey: none yet.
 	assertBegin := member.doJSON(http.MethodPost, "/api/v1/auth/passkeys/assert/begin", map[string]any{}, true)

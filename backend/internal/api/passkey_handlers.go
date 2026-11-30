@@ -90,6 +90,9 @@ func (a *API) webauthnFor(r *http.Request) (*webauthn.WebAuthn, error) {
 		scheme = "https"
 	}
 	host := r.Host
+	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
+		host = forwarded
+	}
 	origin := scheme + "://" + host
 	rpID := host
 	if i := strings.IndexByte(rpID, ':'); i >= 0 {
