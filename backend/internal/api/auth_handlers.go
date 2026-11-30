@@ -450,3 +450,62 @@ func truncate(value string, limit int) string {
 	}
 	return value[:limit]
 }
+
+// --- Account deletion (finding F12) ---
+
+type deleteAccountRequest struct {
+	Password string `json:"password"`
+}
+
+// deleteMyAccount handles DELETE /api/v1/me. Self-service deletion requires
+// the account password as a re-authentication check, so a hijacked session
+// alone cannot destroy the account. The last superuser cannot delete
+// themselves — the site must never be locked out of itself.
+func (a *API) deleteMyAccount(w http.ResponseWriter, r *http.Request) {
+	user, session, ok := a.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var req deleteAccountRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Password == "" {
+		writeError(w, http.StatusBadRequest, "password_required", "enter your password to delete your account")
+		return
+	}
+	full, err := a.store.UserByID(r.Context(), user.ID)
+	if err != nil {
+		storeError(w, err, "account not found")
+		return
+	}
+	if full.PasswordHash == "" || !auth.VerifyPassword(full.PasswordHash, req.Password) {
+		writeError(w, http.StatusForbidden, "wrong_password", "that password does not match this account")
+		return
+	}
+	if full.Role == "superuser" {
+		count, err := a.store.CountActiveSuperusers(r.Context())
+		if err == nil && count <= 1 {
+			writeError(w, http.StatusConflict, "last_superuser", "you cannot delete the only superuser — appoint another superuser first")
+			return
+		}
+	}
+	cancelled, err := a.store.DeleteUser(r.Context(), user.ID)
+	if err != nil {
+		storeError(w, err, "account not found")
+		return
+	}
+	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+		ActorID:  user.ID,
+		TargetID: user.ID,
+		Action:   "self_delete_account",
+		OldRole:  full.Role,
+		NewRole:  "",
+	})
+	_ = session
+	a.clearSessionCookie(w)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted":                  true,
+		"upcomingSignupsCancelled": cancelled,
+	})
+}

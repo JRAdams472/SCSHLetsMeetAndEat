@@ -226,3 +226,55 @@ describe("api proxy route", () => {
     expect(response.status).toBe(200);
   });
 });
+
+describe("response header handling (finding F9)", () => {
+  function mockUpstream(headers: Record<string, string>) {
+    return new Response("body", { status: 200, headers });
+  }
+
+  it("preserves backend security headers through the proxy", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockUpstream({
+      "content-type": "image/png",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+      "retry-after": "30",
+    })));
+    const { GET } = await import("./route");
+    const request = new NextRequest("http://localhost/api/v1/uploads/pie.png");
+    const response = await GET(request, { params: Promise.resolve({ path: ["uploads", "pie.png"] }) });
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toBe("default-src 'none'");
+    expect(response.headers.get("retry-after")).toBe("30");
+  });
+
+  it("drops non-allowlisted upstream headers", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockUpstream({
+      "content-type": "application/json",
+      "x-internal-secret": "should-not-leak",
+      server: "backend-internals",
+    })));
+    const { GET } = await import("./route");
+    const request = new NextRequest("http://localhost/api/v1/events");
+    const response = await GET(request, { params: Promise.resolve({ path: ["events"] }) });
+    expect(response.headers.get("x-internal-secret")).toBeNull();
+    expect(response.headers.get("server")).toBeNull();
+  });
+
+  it("marks personal-data API responses no-store", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockUpstream({ "content-type": "application/json" })));
+    const { GET } = await import("./route");
+    for (const path of [["auth", "me"], ["me", "signups"], ["admin", "users"]]) {
+      const request = new NextRequest("http://localhost/api/v1/" + path.join("/"));
+      const response = await GET(request, { params: Promise.resolve({ path }) });
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+  });
+
+  it("does not force no-store on public event data", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockUpstream({ "content-type": "application/json" })));
+    const { GET } = await import("./route");
+    const request = new NextRequest("http://localhost/api/v1/events");
+    const response = await GET(request, { params: Promise.resolve({ path: ["events"] }) });
+    expect(response.headers.get("cache-control")).not.toBe("no-store");
+  });
+});

@@ -196,4 +196,38 @@ describe("UserRow role management", () => {
     renderRow({ ...member, role: "superuser" }, 1, "superuser");
     expect(screen.getByText("Superuser")).toBeDefined();
   });
+
+  it("asks for confirmation before deleting an account", () => {
+    renderRow();
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+    expect(screen.getByText(/cannot be undone/i)).toBeDefined();
+  });
+
+  it("deletes a member account after confirmation", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderRow();
+    fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete permanently" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/admin/users/5");
+    expect(call[1].method).toBe("DELETE");
+  });
+
+  it("does not offer deletion for a superuser account", () => {
+    renderRow({ ...member, role: "superuser" }, 1, "superuser");
+    expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+  });
+
+  it("does not let an ordinary admin delete another admin", () => {
+    renderRow({ ...member, role: "admin" }, 1, "admin");
+    expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+  });
+
+  it("lets a superuser delete an admin account", () => {
+    renderRow({ ...member, role: "admin" }, 1, "superuser");
+    expect(screen.getByRole("button", { name: "Delete account" })).toBeDefined();
+  });
+
 });

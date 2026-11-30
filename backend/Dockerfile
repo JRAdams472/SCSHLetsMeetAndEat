@@ -3,7 +3,7 @@
 # ---------- Build stage ----------
 # Pure-Go SQLite driver (modernc.org/sqlite) means no CGO, no C toolchain,
 # and a fully static binary.
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 
 WORKDIR /src
 
@@ -26,8 +26,20 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w" \
     -o /out/provision-superuser ./cmd/provision-superuser
 
+# Encrypted backup and restore ship in the same image: operators run backup
+# on a host cron against the live container, and restore only into isolated
+# test environments or during disaster recovery (see docs/operations.md).
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/backup ./cmd/backup
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/restore ./cmd/restore
+
 # ---------- Runtime stage ----------
-FROM alpine:3.21
+FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 RUN adduser -D -H -u 10001 appuser \
     && mkdir -p /data \
@@ -35,6 +47,8 @@ RUN adduser -D -H -u 10001 appuser \
 
 COPY --from=build /out/server /usr/local/bin/server
 COPY --from=build /out/provision-superuser /usr/local/bin/provision-superuser
+COPY --from=build /out/backup /usr/local/bin/backup
+COPY --from=build /out/restore /usr/local/bin/restore
 
 USER appuser
 

@@ -405,3 +405,44 @@ func parseAuthSQLiteTime(value string) (time.Time, error) {
 func formatAuthSQLiteTime(value time.Time) string {
 	return value.UTC().Format("2006-01-02 15:04:05.000000000")
 }
+
+// DeleteUser removes an account and its personal data per the documented
+// retention policy (finding F12):
+//
+//   - Upcoming confirmed/waitlisted signups are cancelled first, freeing the
+//     spots for other members.
+//   - The user row is deleted; sessions, tokens, and passkeys cascade.
+//   - Signups for past events survive only as anonymized counts
+//     (user_id SET NULL) so event history stays meaningful without
+//     retaining who attended.
+//
+// Returns the number of upcoming signups cancelled.
+func (s *Store) DeleteUser(ctx context.Context, id int64) (int, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
+		UPDATE event_signups SET status = 'cancelled'
+		WHERE user_id = ? AND status IN ('confirmed', 'waitlist')
+		AND event_id IN (SELECT id FROM events WHERE event_date >= date('now'))`, id)
+	if err != nil {
+		return 0, err
+	}
+	cancelled, _ := res.RowsAffected()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int(cancelled), nil
+}

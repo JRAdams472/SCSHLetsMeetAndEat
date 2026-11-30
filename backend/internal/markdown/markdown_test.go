@@ -49,9 +49,12 @@ func TestRenderLink(t *testing.T) {
 }
 
 func TestRenderImage(t *testing.T) {
-	out := mustRender(t, "![alt](https://example.com/pic.png)")
+	// F13: only same-origin site uploads may render as images; external
+	// sources are dropped. (External-image removal is covered in
+	// markdown_f13_test.go.)
+	out := mustRender(t, "![alt](/api/v1/uploads/pic.png)")
 	if !strings.Contains(out, "<img") || !strings.Contains(out, "pic.png") {
-		t.Fatalf("image did not survive: %q", out)
+		t.Fatalf("site-upload image did not survive: %q", out)
 	}
 }
 

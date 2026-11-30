@@ -152,10 +152,39 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
     );
   }
 
+  /**
+   * Response-header allowlist (finding F9): only headers the backend is
+   * known to set deliberately survive the hop. In particular the backend's
+   * security headers on upload responses — nosniff, the strict upload CSP —
+   * and its client directives — Retry-After on throttled requests,
+   * Cache-Control on any private response — must reach the browser. An
+   * upstream header outside this list is dropped, which keeps hop-by-hop and
+   * accidental backend internals from leaking to visitors.
+   */
+  const RESPONSE_ALLOWLIST = [
+    "content-type",
+    "cache-control",
+    "retry-after",
+    "x-content-type-options",
+    "content-security-policy",
+    "content-security-policy-report-only",
+    "content-disposition",
+    "etag",
+    "last-modified",
+  ];
   const responseHeaders = new Headers();
-  const contentType = upstream.headers.get("content-type");
-  if (contentType) {
-    responseHeaders.set("content-type", contentType);
+  for (const name of RESPONSE_ALLOWLIST) {
+    const value = upstream.headers.get(name);
+    if (value) {
+      responseHeaders.set(name, value);
+    }
+  }
+  // Personal-data endpoints are never cacheable, whether or not the backend
+  // remembered to say so — auth state, a member's own data, and admin
+  // rosters must never be replayed from a shared or browser cache.
+  const personal = path[0] === "auth" || path[0] === "me" || path[0] === "admin";
+  if (personal) {
+    responseHeaders.set("cache-control", "no-store");
   }
   // Node's undici exposes getSetCookie for multi-value headers; forward each
   // Set-Cookie individually so the session cookie survives the proxy hop.

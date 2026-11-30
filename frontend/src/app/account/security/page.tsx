@@ -5,6 +5,7 @@ import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import SecurityPanel from "@/components/SecurityPanel";
 import SessionInventory from "@/components/SessionInventory";
+import DeleteAccount from "@/components/DeleteAccount";
 
 export const metadata: Metadata = {
   title: "Account security",
@@ -28,6 +29,11 @@ export default async function SecurityPage() {
         {session ? (
           <div className="content-card auth-card">
             <SessionInventory csrfToken={session.csrfToken} />
+          </div>
+        ) : null}
+        {session ? (
+          <div className="content-card auth-card">
+            <DeleteAccount csrfToken={session.csrfToken} />
           </div>
         ) : null}
       </main>
