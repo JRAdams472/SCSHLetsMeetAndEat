@@ -887,7 +887,7 @@ func TestAdminContentMarkdownSanitizedAndPubliclyAvailable(t *testing.T) {
 	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	markdown := "Welcome [home](https://example.com/welcome)\n\n" +
-		"![club photo](https://example.com/photo.jpg)\n\n" +
+		"![club photo](/api/v1/uploads/photo.jpg)\n\n" +
 		"<script>alert('xss')</script>\n" +
 		"<img src=\"https://example.com/evil.jpg\" onerror=\"alert('xss')\">"
 
@@ -908,7 +908,7 @@ func TestAdminContentMarkdownSanitizedAndPubliclyAvailable(t *testing.T) {
 	if !strings.Contains(put.Content.ContentHTML, `<a href="https://example.com/welcome"`) {
 		t.Fatalf("content_html missing safe markdown link: %q", put.Content.ContentHTML)
 	}
-	if !strings.Contains(put.Content.ContentHTML, `<img src="https://example.com/photo.jpg"`) {
+	if !strings.Contains(put.Content.ContentHTML, `<img src="/api/v1/uploads/photo.jpg"`) {
 		t.Fatalf("content_html missing safe markdown image: %q", put.Content.ContentHTML)
 	}
 	lowerHTML := strings.ToLower(put.Content.ContentHTML)

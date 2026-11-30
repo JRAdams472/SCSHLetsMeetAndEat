@@ -28,7 +28,7 @@ export interface UserRowProps {
   currentUserRole: string;
 }
 
-type RowState = "idle" | "confirming-disable" | "confirming-promote" | "confirming-demote";
+type RowState = "idle" | "confirming-disable" | "confirming-promote" | "confirming-demote" | "confirming-delete";
 
 export default function UserRow({ user, csrfToken, currentUserId, currentUserRole }: UserRowProps) {
   const router = useRouter();
@@ -47,6 +47,10 @@ export default function UserRow({ user, csrfToken, currentUserId, currentUserRol
   // Appointment controls are exclusively the superuser's, and never apply
   // to other superusers (their role can only change offline).
   const canAppoint = viewerIsSuperuser && !isSelf && !isSuperuser(user.role);
+  // Account deletion (finding F12) mirrors the backend rule: admins may
+  // delete members, only a superuser may delete an administrator, and
+  // superuser accounts are never deleted here.
+  const canDelete = !isSelf && !isSuperuser(user.role) && (!targetIsPrivileged || viewerIsSuperuser);
 
   async function callApi(path: string, method: string, body: unknown): Promise<boolean> {
     try {
@@ -97,6 +101,20 @@ export default function UserRow({ user, csrfToken, currentUserId, currentUserRol
     return run(() =>
       callApi(`/api/v1/admin/users/${user.id}/role`, "POST", { role: "member" }),
     );
+  }
+
+  function deleteAccount() {
+    return run(async () => {
+      try {
+        const response = await fetch(`/api/v1/admin/users/${user.id}`, {
+          method: "DELETE",
+          headers: { "X-CSRF-Token": csrfToken },
+        });
+        return response.ok;
+      } catch {
+        return false;
+      }
+    });
   }
 
   // Operator-assisted account recovery (documented for email-off sites):
@@ -253,6 +271,31 @@ export default function UserRow({ user, csrfToken, currentUserId, currentUserRol
           </span>
         ) : null}
 
+        {state === "confirming-delete" ? (
+          <span className="disable-confirm">
+            <span className="disable-confirm-text">
+              Permanently delete {user.display_name}&rsquo;s account? This cannot be undone: their
+              sign-in and personal details are removed and any upcoming dinners they signed up for
+              are cancelled.
+            </span>
+            <button
+              type="button"
+              className="button button-danger"
+              disabled={busy}
+              onClick={() => void deleteAccount()}
+            >
+              Yes, delete permanently
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setState("idle")}
+            >
+              Cancel
+            </button>
+          </span>
+        ) : null}
+
         {state === "confirming-disable" ? (
           <span className="disable-confirm">
             <span className="disable-confirm-text">
@@ -316,6 +359,15 @@ export default function UserRow({ user, csrfToken, currentUserId, currentUserRol
                   Disable this member
                 </button>
               )
+            ) : null}
+            {canDelete ? (
+              <button
+                type="button"
+                className="button button-danger"
+                onClick={() => setState("confirming-delete")}
+              >
+                Delete account
+              </button>
             ) : null}
           </span>
         ) : null}

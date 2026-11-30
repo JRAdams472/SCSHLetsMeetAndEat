@@ -250,3 +250,18 @@ func rowsAffectedOrNotFound(result sql.Result, id int64) error {
 	}
 	return nil
 }
+
+// PurgeSentEmails removes sent reminder emails older than the retention
+// window (finding F12): delivered reminders contain member names and event
+// details, and there is no operational reason to keep them once delivered.
+// Pending and failed jobs are untouched — they still need delivery or
+// operator attention.
+func (s *Store) PurgeSentEmails(ctx context.Context, olderThan time.Time) (int, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM email_jobs WHERE status = 'sent' AND sent_at < ?`, olderThan)
+	if err != nil {
+		return 0, fmt.Errorf("purging sent emails: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}

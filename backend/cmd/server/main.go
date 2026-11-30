@@ -126,6 +126,13 @@ func runWithSignals(stop <-chan os.Signal) error {
 			if err := janitorStore.DeleteExpiredSessions(workerCtx, time.Now().UTC()); err != nil {
 				slog.Warn("expired session sweep failed", "error", err)
 			}
+			// Retention (finding F12): delivered reminder emails contain
+			// member personal data and are purged 90 days after sending.
+			// Session IP/user-agent rows disappear with the sessions
+			// themselves in the sweep above.
+			if _, err := janitorStore.PurgeSentEmails(workerCtx, time.Now().UTC().AddDate(0, 0, -90)); err != nil {
+				slog.Warn("sent email purge failed", "error", err)
+			}
 		}
 		sweep()
 		ticker := time.NewTicker(time.Hour)

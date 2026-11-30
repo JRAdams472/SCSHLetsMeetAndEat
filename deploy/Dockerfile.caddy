@@ -2,11 +2,11 @@
 # limiting; the mholt/caddy-ratelimit module (by Caddy's author) adds it.
 # The plugin is pinned to an exact commit so the build is reproducible and
 # no moving tag can substitute unexpected code.
-FROM caddy:2.11.9-builder AS builder
+FROM caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707 AS builder
 
 RUN xcaddy build v2.11.9 \
     --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db
 
-FROM caddy:2.11.9-alpine
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy

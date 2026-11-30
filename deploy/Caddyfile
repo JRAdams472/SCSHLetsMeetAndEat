@@ -62,6 +62,9 @@
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		# Basic hardening consistent with the backend's headers.
 		X-Content-Type-Options nosniff
+		# Clickjacking defense at the edge as well as in Next.js headers
+		# (finding F10): browsers honor whichever layer they see first.
+		X-Frame-Options DENY
 		-Server
 	}
 

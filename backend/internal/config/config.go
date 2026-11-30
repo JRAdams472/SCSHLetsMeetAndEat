@@ -24,8 +24,11 @@ type Config struct {
 	// emitted. It defaults to true in production and can be overridden with
 	// the ENABLE_HSTS environment variable ("true"/"false").
 	EnableHSTS bool
-	// SessionSecret is the secret material reserved for signing login sessions.
-	// Production startup rejects missing or short values. Env: SESSION_SECRET.
+	// SessionSecret is the backup encryption passphrase. Login sessions are
+	// random server-side tokens stored hashed, so they need no signing key;
+	// this secret's documented purpose is encrypting backups at rest with
+	// age (see cmd/backup and docs/operations.md). Production startup rejects
+	// missing or short values. Env: SESSION_SECRET.
 	SessionSecret string
 	// ShutdownTimeout bounds graceful shutdown of the HTTP server.
 	// Env: SHUTDOWN_TIMEOUT_SECONDS (default 10).

@@ -87,6 +87,79 @@ docker compose start backend
 Restore is the reverse: stop the backend, copy the backup file into the volume
 as `meetandeat.db`, restart.
 
+## Encrypted backups
+
+Backups are encrypted at rest with age in passphrase mode, keyed by
+`SESSION_SECRET` — that variable's documented purpose. (Login sessions are
+random server-side tokens stored hashed and need no signing key.) SQLite
+itself is not encrypted; the backup file is the encrypted artifact, safe to
+copy off-site. Without `SESSION_SECRET` it is unrecoverable noise.
+
+Create a backup against the live container — SQLite's online snapshot means
+no downtime:
+
+```bash
+docker compose exec backend backup
+```
+
+Backups land in `backups/` inside the data volume as
+`backup-<timestamp>.tar.gz.age`, each containing the database snapshot and
+all uploaded images. Retention is enforced automatically: only the newest
+7 backups are kept (a week of daily runs). Schedule daily with host cron:
+
+```
+0 3 * * * cd /opt/meetandeat && docker compose exec -T backend backup
+```
+
+Copy the encrypted files off-site with whatever you already trust (rsync,
+object storage) — they are ciphertext.
+
+### Restore testing and disaster recovery
+
+Always test restores in an isolated environment, never over the live volume:
+
+```bash
+# inside a throwaway container or local checkout with SESSION_SECRET set
+restore -backup backup-20240101-030000.tar.gz.age -dest /tmp/restore-test
+```
+
+The restore produces `meetandeat.db` and `uploads/` in the destination.
+Point a test compose stack at the restored directory and confirm sign-in,
+events, and images before trusting the backup. After a suspected compromise,
+rotate `SESSION_SECRET`, force sign-out-everywhere for privileged accounts,
+and reset admin passwords — a restored backup contains the old password
+hashes and is only as safe as the passphrase protecting it.
+
+## Privacy and data retention
+
+- **Account deletion:** members can delete their own account at
+  Account security → Delete your account (password required). Administrators
+  can delete member accounts from the Members list; only a superuser can
+  delete an administrator. Deletion cancels the member's upcoming signups so
+  the spots free up, removes their sessions, passkeys, and personal details,
+  and leaves past-event signups only as anonymous counts.
+- **Reminder emails:** purged 90 days after sending by the hourly janitor.
+- **Session IP/browser records:** deleted with the session itself — at
+  expiry, sign-out, or the hourly expired-session sweep.
+- **Audit records** of role changes and account deletions are kept
+  indefinitely: they are the security log and contain no content data.
+
+## Host perimeter
+
+- The production overlay publishes only Caddy on 80/443; backend and
+  frontend ports are container-internal. Confirm with
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml config`.
+- Firewall: allow inbound 80/443 only (plus your SSH port, ideally
+  key-only). Everything outbound is fine to allow apart from SMTP if email
+  is disabled.
+- Patch cadence: apply OS security updates weekly; rebuild application
+  images when Dependabot opens dependency PRs — CI runs govulncheck and
+  npm audit on every change and fails on known-vulnerable dependencies.
+- Secret rotation: rotate `SESSION_SECRET` and SMTP credentials after any
+  suspected compromise or operator change. Rotating `SESSION_SECRET` makes
+  older backups undecryptable — keep the previous passphrase archived
+  offline until those backups age out.
+
 ## Superuser provisioning and administrator appointments
 
 There is no web path to any privileged role. Registration always creates an

@@ -339,3 +339,52 @@ func (a *API) adminResetLink(w http.ResponseWriter, r *http.Request) {
 		"reset_url": strings.TrimRight(a.publicURL, "/") + "/reset-password?token=" + raw,
 	})
 }
+
+// adminDeleteUser handles DELETE /api/v1/admin/users/{id} (finding F12).
+// Administrators may delete member accounts; only a superuser may delete an
+// administrator account; superuser accounts can never be removed by someone
+// else — the superuser uses self-service deletion. The last superuser can
+// never be deleted.
+func (a *API) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
+	admin, ok := a.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if id == admin.ID {
+		writeError(w, http.StatusBadRequest, "cannot_delete_self", "use your own account settings to delete your account")
+		return
+	}
+	target, err := a.store.UserByID(r.Context(), id)
+	if err != nil {
+		storeError(w, err, "user not found")
+		return
+	}
+	if target.Role == "superuser" {
+		writeError(w, http.StatusForbidden, "forbidden", "a superuser account can only be deleted by the superuser themselves")
+		return
+	}
+	if store.CanAdminister(target.Role) && admin.Role != "superuser" {
+		writeError(w, http.StatusForbidden, "forbidden", "only a superuser can delete an administrator account")
+		return
+	}
+	cancelled, err := a.store.DeleteUser(r.Context(), id)
+	if err != nil {
+		storeError(w, err, "user not found")
+		return
+	}
+	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+		ActorID:  admin.ID,
+		TargetID: id,
+		Action:   "delete_account",
+		OldRole:  target.Role,
+		NewRole:  "",
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted":                  true,
+		"upcomingSignupsCancelled": cancelled,
+	})
+}
