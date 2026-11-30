@@ -5,22 +5,26 @@
  */
 
 :root {
-  --meet-green: #8cc540;
-  --meet-green-deep: #4c7a18; /* darkened for contrast-safe text/controls */
-  --club-purple: #8e3c97;
-  --club-purple-deep: #6d2b75;
-  --shadow-slate: #0f3653;
-  --pale-table-green: #e7f4d8;
-  --warm-neutral: #f7f8f4;
+  /* Del Webb-inspired resort palette: bright sky cyan, deep ocean blue,
+     airy light-gray canvas, white surfaces. See DESIGN.md. */
+  --sky: #41b9db; /* bright cyan — decorative fills, badges, hover tints */
+  --sky-soft: #6cc9e3;
+  --ocean: #0273a6; /* deep blue — actions, links, focus (4.5:1+ on white) */
+  --ocean-deep: #015a83;
+  --deepwater: #0c4a66; /* footer and dark structural fills */
+  --header-sky: #1899c3; /* deepened cyan header bar — white bold text passes 3:1 */
+  --mist: #e4f4fb; /* pale cyan tint surfaces */
+  --canvas: #f4f6f7;
   --card-white: #ffffff;
-  --primary-ink: #17202a;
-  --secondary-ink: #4c565f; /* deepened from #5c6670 for 4.5:1 on white */
-  --divider: #d8ddd3;
+  --ink: #343434;
+  --ink-soft: #4c565f;
+  --divider: #d9e2e7;
   --danger-ink: #8c2f1b;
 
   --card-radius: 10px;
-  --card-shadow: 0 1px 3px rgba(23, 32, 42, 0.12);
-  --max-content: 68rem;
+  --card-shadow: 0 1px 3px rgba(12, 74, 102, 0.14);
+  --max-content: 100%;
+  --page-gutter: clamp(1rem, 3vw, 2.5rem);
 }
 
 * {
@@ -33,41 +37,42 @@ html {
 
 body {
   margin: 0;
-  background: var(--warm-neutral);
-  color: var(--primary-ink);
+  background: var(--canvas);
+  color: var(--ink);
   font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
-    sans-serif;
+    var(--font-nunito), "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 1rem;
   line-height: 1.55;
 }
 
 /* Browser surfaces: selection, caret, and focus all carry the palette. */
 ::selection {
-  background: var(--pale-table-green);
-  color: var(--primary-ink);
+  background: var(--mist);
+  color: var(--ink);
 }
 
 :focus-visible {
-  outline: 3px solid var(--club-purple);
+  outline: 3px solid var(--ocean);
   outline-offset: 2px;
   border-radius: 4px;
 }
 
 a {
-  color: var(--shadow-slate);
+  color: var(--ocean);
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
 
 a:hover {
-  color: var(--club-purple-deep);
+  color: var(--ocean-deep);
 }
 
 h1,
 h2,
 h3 {
-  color: var(--shadow-slate);
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: 0.01em;
   line-height: 1.2;
   text-wrap: balance;
   margin: 0 0 0.5rem;
@@ -94,14 +99,14 @@ p {
 /* ---------- Header ---------- */
 
 .site-header {
-  background: var(--card-white);
-  border-bottom: 1px solid var(--divider);
+  background: var(--header-sky);
+  border-bottom: 1px solid rgba(12, 74, 102, 0.25);
 }
 
 .site-header-inner {
   max-width: var(--max-content);
   margin: 0 auto;
-  padding: 0.75rem 1rem;
+  padding: 0.75rem var(--page-gutter);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -113,6 +118,9 @@ p {
   align-items: center;
   gap: 0.75rem;
   text-decoration: none;
+  background: var(--card-white);
+  border-radius: 12px;
+  padding: 0.15rem 0.6rem;
 }
 
 .brand-logo {
@@ -125,9 +133,16 @@ p {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--secondary-ink);
+  color: #ffffff;
   font-size: 0.85rem;
   line-height: 1.3;
+  background: var(--card-white);
+  border-radius: 12px;
+  padding: 0.2rem 0.7rem;
+}
+
+.brand-community span {
+  color: var(--ink-soft);
 }
 
 .brand-community-logo {
@@ -153,20 +168,20 @@ p {
   display: inline-block;
   padding: 0.65rem 1rem; /* generous touch target */
   font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--shadow-slate);
+  font-weight: 700;
+  color: #ffffff;
   text-decoration: none;
-  border-radius: 8px;
+  border-radius: 999px;
 }
 
 .site-nav a:hover {
-  background: var(--pale-table-green);
-  color: var(--shadow-slate);
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
 
 .site-nav a[aria-current="page"] {
-  background: var(--shadow-slate);
-  color: #ffffff;
+  background: var(--card-white);
+  color: var(--ocean);
 }
 
 /* ---------- Layout ---------- */
@@ -174,7 +189,7 @@ p {
 .page-main {
   max-width: var(--max-content);
   margin: 0 auto;
-  padding: 1rem 1rem 3rem;
+  padding: 1rem var(--page-gutter) 3rem;
 }
 
 .page-title {
@@ -184,12 +199,12 @@ p {
 /* ---------- Demo labelling ---------- */
 
 .demo-note {
-  background: var(--pale-table-green);
+  background: var(--mist);
   border: 1px solid var(--divider);
   border-radius: var(--card-radius);
   padding: 0.75rem 1rem;
   font-size: 0.95rem;
-  color: var(--primary-ink);
+  color: var(--ink);
   margin: 1rem 0;
 }
 
@@ -198,8 +213,8 @@ p {
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--club-purple-deep);
-  border: 2px solid var(--club-purple);
+  color: var(--ocean-deep);
+  border: 2px solid var(--ocean);
   border-radius: 999px;
   padding: 0.1rem 0.6rem;
   margin-left: 0.5rem;
@@ -221,30 +236,30 @@ p {
 }
 
 .button-primary {
-  background: var(--meet-green-deep);
+  background: var(--ocean);
   color: #ffffff;
 }
 
 .button-primary:hover {
-  background: #3f6812;
+  background: var(--ocean-deep);
   color: #ffffff;
 }
 
 .button-secondary {
   background: var(--card-white);
-  color: var(--shadow-slate);
-  border: 2px solid var(--shadow-slate);
+  color: var(--deepwater);
+  border: 2px solid var(--deepwater);
 }
 
 .button-secondary:hover {
-  background: var(--pale-table-green);
-  color: var(--shadow-slate);
+  background: var(--mist);
+  color: var(--deepwater);
 }
 
 .button-disabled,
 .button[disabled] {
   background: var(--divider);
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   cursor: not-allowed;
 }
 
@@ -277,11 +292,11 @@ p {
   box-shadow: var(--card-shadow);
   padding: 0.9rem 1.1rem;
   text-decoration: none;
-  color: var(--primary-ink);
+  color: var(--ink);
 }
 
 .event-chip:hover {
-  border-color: var(--club-purple);
+  border-color: var(--ocean);
 }
 
 .event-chip-date,
@@ -292,19 +307,19 @@ p {
 
 .event-chip-date {
   font-weight: 700;
-  color: var(--club-purple-deep);
+  color: var(--ocean-deep);
   font-size: 0.95rem;
 }
 
 .event-chip-title {
   font-weight: 700;
   font-size: 1.05rem;
-  color: var(--shadow-slate);
+  color: var(--deepwater);
   margin-top: 0.15rem;
 }
 
 .event-chip-place {
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   font-size: 0.92rem;
   margin-top: 0.15rem;
 }
@@ -339,11 +354,11 @@ p {
 
 .event-facts .fact-label {
   font-weight: 700;
-  color: var(--shadow-slate);
+  color: var(--deepwater);
 }
 
 .availability-open {
-  color: var(--meet-green-deep);
+  color: var(--ocean);
   font-weight: 700;
 }
 
@@ -354,7 +369,7 @@ p {
 
 .signup-placeholder-note {
   font-size: 0.95rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   margin-top: 0.5rem;
 }
 
@@ -392,7 +407,7 @@ p {
 .calendar-weekday {
   font-size: 0.85rem;
   font-weight: 700;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   text-align: center;
   padding: 0.25rem 0;
 }
@@ -406,12 +421,12 @@ p {
 }
 
 .calendar-cell-outside {
-  background: var(--warm-neutral);
-  color: var(--secondary-ink);
+  background: var(--canvas);
+  color: var(--ink-soft);
 }
 
 .calendar-cell-today {
-  border: 2px solid var(--meet-green-deep);
+  border: 2px solid var(--ocean);
 }
 
 .calendar-day-number {
@@ -425,16 +440,16 @@ p {
   font-size: 0.9rem;
   font-weight: 700;
   line-height: 1.25;
-  color: var(--shadow-slate);
-  background: var(--pale-table-green);
+  color: var(--deepwater);
+  background: var(--mist);
   border-radius: 4px;
   padding: 0.15rem 0.3rem;
   text-decoration: none;
 }
 
 .calendar-event-pill:hover {
-  background: var(--meet-green);
-  color: var(--primary-ink);
+  background: var(--sky);
+  color: var(--ink);
 }
 
 /* Phone-friendly list fallback: shown on narrow screens, grid hidden. */
@@ -453,7 +468,7 @@ p {
 
 .calendar-list .calendar-list-date {
   font-weight: 700;
-  color: var(--club-purple-deep);
+  color: var(--ocean-deep);
 }
 
 @media (max-width: 560px) {
@@ -512,7 +527,7 @@ p {
 /* ---------- Footer ---------- */
 
 .site-footer {
-  background: var(--shadow-slate);
+  background: var(--deepwater);
   color: #ffffff;
   margin-top: 3rem;
 }
@@ -520,7 +535,7 @@ p {
 .site-footer-inner {
   max-width: var(--max-content);
   margin: 0 auto;
-  padding: 1.5rem 1rem;
+  padding: 1.5rem var(--page-gutter);
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1.5rem;
@@ -599,13 +614,13 @@ p {
   display: block;
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--shadow-slate);
+  color: var(--deepwater);
   margin-bottom: 0.35rem;
 }
 
 .form-optional {
   font-weight: 400;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   font-size: 0.9rem;
 }
 
@@ -617,7 +632,7 @@ p {
   max-width: 32rem;
   font-size: 1.05rem;
   font-family: inherit;
-  color: var(--primary-ink);
+  color: var(--ink);
   background: var(--card-white);
   border: 2px solid var(--divider);
   border-radius: 8px;
@@ -627,8 +642,8 @@ p {
 .form-field input:focus,
 .form-field select:focus,
 .form-field textarea:focus {
-  border-color: var(--shadow-slate);
-  outline: 3px solid var(--club-purple);
+  border-color: var(--deepwater);
+  outline: 3px solid var(--ocean);
   outline-offset: 1px;
 }
 
@@ -640,7 +655,7 @@ p {
 
 .form-help {
   font-size: 0.92rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   margin: 0.35rem 0 0;
 }
 
@@ -674,23 +689,23 @@ p {
   display: inline-block;
   padding: 0.65rem 0.5rem;
   font-size: 0.95rem;
-  color: var(--secondary-ink);
+  color: #ffffff;
 }
 
 .nav-signout {
   font: inherit;
   font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--shadow-slate);
+  font-weight: 700;
+  color: #ffffff;
   background: none;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   padding: 0.65rem 1rem;
   cursor: pointer;
 }
 
 .nav-signout:hover {
-  background: var(--pale-table-green);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .signout-error {
@@ -716,16 +731,16 @@ p {
 }
 
 .signup-panel-confirmed {
-  background: var(--pale-table-green);
-  border-color: var(--meet-green-deep);
+  background: var(--mist);
+  border-color: var(--ocean);
 }
 
 .signup-panel-confirmed h2 {
-  color: var(--meet-green-deep);
+  color: var(--ocean);
 }
 
 .signup-cancelled-note {
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   font-style: italic;
 }
 
@@ -772,7 +787,7 @@ p {
 
 .calendar-nav-current {
   font-size: 1.2rem;
-  color: var(--shadow-slate);
+  color: var(--deepwater);
   min-width: 10rem;
   text-align: center;
 }
@@ -810,14 +825,14 @@ p {
   display: block;
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--shadow-slate);
+  color: var(--deepwater);
   margin-bottom: 0.35rem;
 }
 
 .admin-nav {
   background: var(--card-white);
   border-bottom: 1px solid var(--divider);
-  padding: 0.75rem 1rem;
+  padding: 0.75rem var(--page-gutter);
 }
 
 .admin-nav ul {
@@ -825,30 +840,28 @@ p {
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
   list-style: none;
-  margin: 0 auto;
+  margin: 0;
   padding: 0;
-  max-width: 60rem;
 }
 
 .admin-nav a {
   display: inline-block;
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--shadow-slate);
+  color: var(--ocean);
   padding: 0.5rem 0.75rem;
-  border-radius: 8px;
+  border-radius: 999px;
   text-decoration: none;
 }
 
 .admin-nav a:hover {
-  background: var(--pale-table-green);
+  background: var(--mist);
 }
 
 .admin-nav-note {
-  max-width: 60rem;
-  margin: 0.35rem auto 0;
+  margin: 0.35rem 0 0;
   font-size: 0.88rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
 }
 
 .admin-intro {
@@ -873,23 +886,23 @@ p {
   box-shadow: var(--card-shadow);
   padding: 1.25rem 1.5rem;
   text-decoration: none;
-  color: var(--primary-ink);
+  color: var(--ink);
 }
 
 .admin-action-card:hover {
-  border-color: var(--club-purple);
+  border-color: var(--ocean);
   box-shadow: 0 4px 16px rgba(30, 27, 75, 0.18);
 }
 
 .admin-action-title {
   font-size: 1.2rem;
   font-weight: 700;
-  color: var(--shadow-slate);
+  color: var(--deepwater);
 }
 
 .admin-action-copy {
   font-size: 0.95rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
 }
 
 .admin-glance-list {
@@ -921,7 +934,7 @@ p {
 .admin-glance-meta {
   margin: 0.25rem 0 0;
   font-size: 0.95rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
 }
 
 /* ---------- Publication badges ---------- */
@@ -936,9 +949,9 @@ p {
 }
 
 .publication-badge-live {
-  background: var(--pale-table-green);
-  color: var(--meet-green-deep);
-  border: 1px solid var(--meet-green-deep);
+  background: var(--mist);
+  color: var(--ocean);
+  border: 1px solid var(--ocean);
 }
 
 .publication-badge-scheduled {
@@ -949,13 +962,13 @@ p {
 
 .publication-badge-draft {
   background: #ececf1;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   border: 1px solid var(--divider);
 }
 
 .admin-schedule-note {
   font-size: 0.9rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
 }
 
 /* ---------- Admin events list ---------- */
@@ -1091,10 +1104,10 @@ p {
 }
 
 .form-success {
-  background: var(--pale-table-green);
-  border: 1px solid var(--meet-green-deep);
+  background: var(--mist);
+  border: 1px solid var(--ocean);
   border-radius: 8px;
-  color: var(--meet-green-deep);
+  color: var(--ocean);
   font-weight: 600;
   padding: 0.65rem 0.9rem;
   max-width: 34rem;
@@ -1141,10 +1154,25 @@ p {
   gap: 0.5rem;
 }
 
+.form-field .markdown-textarea,
 .markdown-textarea {
   font-family: inherit;
   line-height: 1.55;
-  max-width: 100%;
+  display: block;
+  width: 100%;
+  max-width: none;
+  font-size: 1.05rem;
+  color: var(--ink);
+  background: var(--card-white);
+  border: 2px solid var(--divider);
+  border-radius: 8px;
+  padding: 0.65rem 0.8rem;
+}
+
+.markdown-textarea:focus {
+  border-color: var(--deepwater);
+  outline: 3px solid var(--ocean);
+  outline-offset: 1px;
 }
 
 .markdown-help {
@@ -1155,12 +1183,12 @@ p {
 .markdown-help summary {
   cursor: pointer;
   font-weight: 600;
-  color: var(--shadow-slate);
+  color: var(--deepwater);
   padding: 0.35rem 0;
 }
 
 .markdown-help-body {
-  background: var(--pale-table-green);
+  background: var(--mist);
   border-radius: 8px;
   padding: 0.85rem 1.1rem;
 }
@@ -1191,7 +1219,7 @@ p {
 .markdown-preview-label {
   font-size: 0.9rem;
   font-weight: 700;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   margin-top: 0;
 }
 
@@ -1209,8 +1237,8 @@ p {
 .image-upload-input::file-selector-button {
   font: inherit;
   font-weight: 700;
-  color: var(--shadow-slate);
-  background: var(--pale-table-green);
+  color: var(--deepwater);
+  background: var(--mist);
   border: 2px solid var(--divider);
   border-radius: 8px;
   padding: 0.65rem 1.25rem;
@@ -1219,7 +1247,7 @@ p {
 }
 
 .image-upload-input::file-selector-button:hover {
-  background: #d3e8cd;
+  background: #c9ecf8;
 }
 
 .image-upload-status {
@@ -1265,7 +1293,7 @@ p {
 .roster-table th {
   text-align: left;
   font-size: 0.92rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
   border-bottom: 2px solid var(--divider);
   padding: 0.75rem 1rem;
   white-space: nowrap;
@@ -1288,20 +1316,20 @@ p {
 .roster-cancelled summary {
   cursor: pointer;
   font-weight: 600;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
 }
 
 .user-row-disabled td {
   background: #f4f2f0;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
 }
 
 .user-role-badge {
   display: inline-block;
   font-size: 0.8rem;
   font-weight: 700;
-  color: var(--club-purple);
-  background: #e9e6f7;
+  color: var(--ocean);
+  background: var(--mist);
   border-radius: 999px;
   padding: 0.15rem 0.6rem;
   margin-left: 0.5rem;
@@ -1314,7 +1342,7 @@ p {
 }
 
 .user-status-active {
-  color: var(--meet-green-deep);
+  color: var(--ocean);
 }
 
 .user-status-disabled {
@@ -1363,7 +1391,7 @@ p {
 .admin-page-meta {
   margin: 0.15rem 0;
   font-size: 0.95rem;
-  color: var(--secondary-ink);
+  color: var(--ink-soft);
 }
 
 .admin-page-empty {
