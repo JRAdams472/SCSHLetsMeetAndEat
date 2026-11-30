@@ -847,3 +847,57 @@ func TestSignupQueuesReminderEmailJobs(t *testing.T) {
 		t.Fatalf("no pending reminder email job for member mentioned event title; jobs: %+v", jobs.EmailJobs)
 	}
 }
+
+func TestListMySignups(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	event := admin.mustCreateEvent(validEventInput("Mine Dinner", 10, nil))
+	other := admin.mustCreateEvent(validEventInput("Other Dinner", 10, nil))
+
+	member := h.client()
+	member.mustRegister("mine@example.com", "Mine")
+	stranger := h.client()
+	stranger.mustRegister("stranger@example.com", "Stranger")
+
+	anonymous := h.client().doJSON(http.MethodGet, "/api/v1/me/signups", nil, false)
+	requireStatus(t, anonymous, http.StatusUnauthorized)
+
+	empty := member.doJSON(http.MethodGet, "/api/v1/me/signups", nil, false)
+	requireStatus(t, empty, http.StatusOK)
+	var emptyList struct {
+		Signups []signupDTO `json:"signups"`
+	}
+	empty.decode(t, &emptyList)
+	if len(emptyList.Signups) != 0 {
+		t.Fatalf("new member signup count = %d, want 0", len(emptyList.Signups))
+	}
+
+	mine := mustSignup(t, member, event.ID, 2)
+	mustSignup(t, stranger, other.ID, 1)
+
+	list := member.doJSON(http.MethodGet, "/api/v1/me/signups", nil, false)
+	requireStatus(t, list, http.StatusOK)
+	var decoded struct {
+		Signups []signupDTO `json:"signups"`
+	}
+	list.decode(t, &decoded)
+	if len(decoded.Signups) != 1 {
+		t.Fatalf("member signup count = %d, want 1 (stranger signup must not leak)", len(decoded.Signups))
+	}
+	if decoded.Signups[0].ID != mine.ID || decoded.Signups[0].EventID != event.ID || decoded.Signups[0].PartySize != 2 {
+		t.Fatalf("unexpected member signup row: %+v", decoded.Signups[0])
+	}
+
+	cancelled := member.doJSON(http.MethodDelete, cancelSignupPath(mine.ID), nil, true)
+	requireStatus(t, cancelled, http.StatusOK)
+	afterCancel := member.doJSON(http.MethodGet, "/api/v1/me/signups", nil, false)
+	requireStatus(t, afterCancel, http.StatusOK)
+	var decodedAfter struct {
+		Signups []signupDTO `json:"signups"`
+	}
+	afterCancel.decode(t, &decodedAfter)
+	if len(decodedAfter.Signups) != 1 || decodedAfter.Signups[0].Status != "cancelled" {
+		t.Fatalf("cancelled signup should remain visible as cancelled: %+v", decodedAfter.Signups)
+	}
+}

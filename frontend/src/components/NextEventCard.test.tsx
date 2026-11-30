@@ -4,7 +4,7 @@ import NextEventCard from "./NextEventCard";
 import type { ClubEvent } from "@/lib/events";
 
 const event: ClubEvent = {
-  id: "demo-x",
+  id: "42",
   title: "Italian Night at the clubhouse",
   startsAt: "2026-12-24T18:00:00",
   endsAt: "2026-12-24T20:00:00",
@@ -24,26 +24,17 @@ describe("NextEventCard", () => {
     expect(screen.getByText(/12 of 30 spots filled/)).toBeTruthy();
   });
 
-  it("links to the event detail page", () => {
+  it("links to the event detail page with a signup call to action", () => {
     render(<NextEventCard event={event} />);
-    const links = screen.getAllByRole("link", { name: /See event details/i });
-    expect((links[0] as HTMLAnchorElement).href).toContain("/events/demo-x");
+    const cta = screen.getByRole("link", { name: /See details and sign up/i });
+    expect((cta as HTMLAnchorElement).href).toContain("/events/42");
   });
 
-  it("marks full events as full", () => {
+  it("marks full events as full and drops the signup wording", () => {
     render(<NextEventCard event={{ ...event, signupCount: 30 }} />);
     expect(screen.getByText(/Full. All 30 spots are filled/)).toBeTruthy();
-  });
-
-  it("disables the sign-up placeholder honestly in phase 1", () => {
-    render(<NextEventCard event={event} />);
-    const button = screen.getByRole("button", { name: /Sign up/ });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("can hide the signup placeholder", () => {
-    render(<NextEventCard event={event} showSignupPlaceholder={false} />);
-    expect(screen.queryByRole("button", { name: /Sign up/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /See event details/i })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /See details and sign up/i })).toBeNull();
   });
 
   it("omits optional facts when they are absent", () => {

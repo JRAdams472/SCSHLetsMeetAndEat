@@ -6,18 +6,8 @@ import { formatEventDateTime } from "@/lib/format";
 /**
  * Highlighted next upcoming event: what it is, when, where, how many spots,
  * and the path to join — the Event Facts First rule from DESIGN.md.
- *
- * The sign-up control is an honest placeholder in phase 1: accounts and
- * signups arrive with the backend in later phases, so the button is
- * disabled and says why.
  */
-export default function NextEventCard({
-  event,
-  showSignupPlaceholder = true,
-}: {
-  event: ClubEvent;
-  showSignupPlaceholder?: boolean;
-}) {
+export default function NextEventCard({ event }: { event: ClubEvent }) {
   const open = hasAvailability(event);
 
   return (
@@ -48,18 +38,8 @@ export default function NextEventCard({
       </ul>
       <div className="event-detail-actions">
         <Link href={`/events/${event.id}`} className="button button-primary">
-          See event details
+          {open ? "See details and sign up" : "See event details"}
         </Link>
-        {showSignupPlaceholder ? (
-          <>
-            <button type="button" className="button" disabled>
-              Sign up (not yet available)
-            </button>
-            <p className="signup-placeholder-note">
-              Sign-in and event sign-up open in a later phase of the project.
-            </p>
-          </>
-        ) : null}
       </div>
     </article>
   );

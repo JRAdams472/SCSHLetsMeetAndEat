@@ -9,18 +9,21 @@ The site is built for a senior community: large readable text, strong contrast,
 plain language, and predictable navigation are requirements, not decoration.
 It is a responsive web application that works on phones as well as computers.
 
-## Project status: Phase 2 — Backend domain and API
+## Project status: Phase 3 — Public frontend experience
 
 Phase 1 delivered the project skeleton: a Go backend, a Next.js frontend shell,
-local email capture, and Docker Compose orchestration. Phase 2 adds the backend
+local email capture, and Docker Compose orchestration. Phase 2 added the backend
 domain API: password-based accounts, server-side sessions, CSRF protection,
 admin user management, event CRUD, scheduled publication, capacity-enforced
 signups, sanitized Markdown rendering, CMS content storage, and reminder email
-queueing.
+queueing. Phase 3 wires the public site to that API: the homepage banner,
+next-event highlight, and calendar widgets render live events; the full
+calendar page navigates month to month; event pages show rendered descriptions
+and live availability; visitors can register, sign in, sign up for events with
+a party of up to 4, and cancel reservations.
 
-The frontend is still the Phase 1 visual shell. Wiring these APIs into the
-public site is Phase 3; the senior-friendly admin interface is Phase 4. SMTP
-sending for queued reminders is Phase 5.
+The senior-friendly admin interface is Phase 4. SMTP sending for queued
+reminders is Phase 5.
 
 ## Technology stack
 

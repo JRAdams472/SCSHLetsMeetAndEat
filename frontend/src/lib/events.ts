@@ -16,7 +16,14 @@ export interface ClubEvent {
   endsAt?: string;
   location?: string;
   host?: string;
+  hostContact?: string;
   description?: string;
+  /** Sanitized HTML rendered from the event Markdown description. */
+  descriptionHtml?: string;
+  /** Optional banner image URL shown at the top of the event page. */
+  bannerImage?: string;
+  /** Backend publication state: draft, scheduled, or live. */
+  publicationState?: string;
   capacity: number;
   signupCount: number;
 }

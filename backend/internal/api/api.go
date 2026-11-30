@@ -45,6 +45,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/events/{id}", a.getPublicEvent)
 	mux.HandleFunc("POST /api/v1/events/{id}/signups", a.createSignup)
 	mux.HandleFunc("DELETE /api/v1/signups/{id}", a.cancelSignup)
+	mux.HandleFunc("GET /api/v1/me/signups", a.listMySignups)
 
 	mux.HandleFunc("GET /api/v1/content/{key}", a.getPublicContent)
 
