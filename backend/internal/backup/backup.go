@@ -121,7 +121,7 @@ func Create(ctx context.Context, db *sql.DB, uploadsDir, outDir, passphrase stri
 // for the duration.
 func snapshotDatabase(ctx context.Context, db *sql.DB, dest string) error {
 	escaped := strings.ReplaceAll(dest, "'", "''")
-	_, err := db.ExecContext(ctx, "VACUUM INTO '" + escaped + "'")
+	_, err := db.ExecContext(ctx, "VACUUM INTO '"+escaped+"'")
 	return err
 }
 
