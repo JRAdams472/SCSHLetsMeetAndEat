@@ -27,9 +27,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "SESSION_SECRET must be at least 32 characters — it is the backup encryption passphrase")
 		os.Exit(1)
 	}
-	if err := backup.Restore(*backupPath, *dest, passphrase); err != nil {
+	if err := runRestore(*backupPath, *dest, passphrase); err != nil {
 		fmt.Fprintln(os.Stderr, "restore failed:", err)
 		os.Exit(1)
 	}
 	fmt.Println("restored into", *dest)
+}
+
+func runRestore(backupPath, dest, passphrase string) error {
+	return backup.Restore(backupPath, dest, passphrase)
 }

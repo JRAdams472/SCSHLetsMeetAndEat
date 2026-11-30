@@ -46,9 +46,8 @@ func restrictImages(sanitized string) string {
 	doc, err := html.Parse(strings.NewReader(sanitized))
 	if err != nil {
 		// Parse failure on already-sanitized HTML is not realistically
-		// reachable; fail closed by dropping all images rather than risking
-		// a passthrough.
-		return stripAllImages(sanitized)
+		// reachable; fail closed rather than risking a passthrough.
+		return ""
 	}
 	stripForeignImages(doc)
 	var out bytes.Buffer
@@ -57,12 +56,12 @@ func restrictImages(sanitized string) string {
 	if body := findBody(doc); body != nil {
 		for c := body.FirstChild; c != nil; c = c.NextSibling {
 			if err := html.Render(&out, c); err != nil {
-				return stripAllImages(sanitized)
+				return ""
 			}
 		}
 		return out.String()
 	}
-	return stripAllImages(sanitized)
+	return ""
 }
 
 func findBody(n *html.Node) *html.Node {
@@ -103,19 +102,3 @@ func isSameOriginImage(img *html.Node) bool {
 	return false
 }
 
-// stripAllImages is the fail-closed path: remove <img ...> tags with a
-// simple scan. Only used if the HTML parser itself fails on input the
-// sanitizer already produced, which should never happen.
-func stripAllImages(s string) string {
-	for {
-		i := strings.Index(strings.ToLower(s), "<img")
-		if i < 0 {
-			return s
-		}
-		end := strings.Index(s[i:], ">")
-		if end < 0 {
-			return s[:i]
-		}
-		s = s[:i] + s[i+end+1:]
-	}
-}

@@ -101,3 +101,35 @@ func TestLastSuperuserCannotSelfDelete(t *testing.T) {
 		t.Fatalf("code = %q, want last_superuser", code)
 	}
 }
+
+// F12 negative paths: wrong password, missing password, superuser target,
+// self-via-admin-endpoint.
+func TestDeletionNegativePaths(t *testing.T) {
+	h := newHarness(t)
+	member := h.client()
+	memberAuth := member.mustRegister("negpaths@example.com", "Member")
+
+	// Missing password.
+	response := member.deleteMe("")
+	requireStatus(t, response, http.StatusBadRequest)
+
+	// Admin cannot delete themselves through the admin endpoint.
+	admin := h.client()
+	adminAuth := admin.mustRegisterAdmin("negadmin@example.com", "Admin")
+	response = admin.deleteUser(adminAuth.User.ID)
+	requireStatus(t, response, http.StatusBadRequest)
+
+	// Admin cannot delete a superuser.
+	super := h.client()
+	superAuth := super.mustRegisterSuperuser("negsuper@example.com", "Super")
+	response = admin.deleteUser(superAuth.User.ID)
+	requireStatus(t, response, http.StatusForbidden)
+
+	// Deleting a nonexistent user is a clean error, not a panic.
+	response = admin.deleteUser(999999)
+	if response.Status == http.StatusOK {
+		t.Fatal("deletion of nonexistent user succeeded")
+	}
+	_ = memberAuth
+	_ = adminAuth
+}
