@@ -4,6 +4,7 @@ import { fetchMe } from "@/lib/api";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import SecurityPanel from "@/components/SecurityPanel";
+import SessionInventory from "@/components/SessionInventory";
 
 export const metadata: Metadata = {
   title: "Account security",
@@ -24,6 +25,11 @@ export default async function SecurityPage() {
         <div className="content-card auth-card">
           <SecurityPanel csrfToken={session?.csrfToken ?? null} />
         </div>
+        {session ? (
+          <div className="content-card auth-card">
+            <SessionInventory csrfToken={session.csrfToken} />
+          </div>
+        ) : null}
       </main>
       <SiteFooter />
     </>

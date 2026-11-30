@@ -274,13 +274,46 @@ Required `.env` additions for production:
 - Working SMTP settings, or `EMAIL_ENABLED=false`.
 
 The production overlay removes the public backend/frontend port mappings and
-Mailpit: the only public entrypoint is Caddy on ports 80/443. Caddy forwards
-the real client IP to the frontend, which forwards it to the backend in
-`X-Forwarded-For`. The backend trusts these headers only from
-`TRUSTED_PROXIES` (default `172.16.0.0/12`, the Docker networks), so rate
-limits key on real visitor IPs rather than the proxy — and direct internet
-clients cannot spoof their identity because their XFF is only honored when it
-arrives through a trusted proxy.
+Mailpit: the only public entrypoint is Caddy on ports 80/443.
+
+## Edge protection and client identity (security phase 3)
+
+The production Caddy is a custom build (`deploy/Dockerfile.caddy`) adding the
+`caddy-ratelimit` module, pinned to an exact commit. At the edge it enforces:
+
+- **Body size**: requests over 10 MB are rejected with 413 before the
+  application ever reads them.
+- **Rate limits**: a generous per-visitor zone (300 requests/minute) plus a
+  strict zone for authentication POSTs (12/minute), keyed on the real visitor
+  address, so floods are absorbed before they reach the application.
+
+Client-IP identity is canonical end to end. Caddy **overwrites** `X-Real-IP`
+with the address it observes on every request — a visitor cannot inject or
+influence it. The Next.js proxy and server-side rendering forward only that
+header's value to the backend as `X-Forwarded-For` and never copy
+visitor-supplied forwarding headers. The backend walks the chain
+right-to-left skipping trusted proxy entries, so injected entries to the left
+are never reached. Directly exposing the frontend or backend ports to the
+internet in production is **unsupported**: it bypasses the edge entirely and
+lets visitors supply their own rate-limit identity.
+
+Application-layer abuse controls in the backend itself:
+
+- **Bounded rate-limit buckets**: per-IP limiter memory is capped and idle
+  entries are swept, so spraying distinct source addresses cannot exhaust
+  memory.
+- **Per-account login throttling**: after 5 failed password attempts against
+  one address within 10 minutes, attempts are spaced at least 30 seconds
+  apart — distributed guessing is bounded even when no single IP trips a
+  limit. A correct sign-in clears the slate; it is a slowdown, never a
+  lockout.
+- **Bounded bcrypt concurrency**: at most 4 simultaneous password hash/verify
+  operations; login attempts beyond that fail fast with 503 instead of
+  queueing CPU work.
+- **Session hygiene**: at most 10 concurrent sessions per account (oldest are
+  evicted, never the newest), members can review and revoke their sessions at
+  `/account/security`, "sign out all other devices" is one click, and expired
+  sessions are swept hourly.
 
 ## Verification commands
 

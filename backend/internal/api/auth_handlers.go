@@ -69,7 +69,13 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 
 	// The hash is computed before the duplicate check so a duplicate
 	// registration costs the same bcrypt work as a new one (finding F6).
+	if !a.bcryptAcquire() {
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusServiceUnavailable, "service_busy", "the service is busy — please try again in a moment")
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
+	a.bcryptRelease()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_password", err.Error())
 		return
@@ -106,7 +112,26 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := a.store.UserByEmail(r.Context(), normalizeEmail(req.Email))
+	email := normalizeEmail(req.Email)
+
+	// Per-account throttling: repeated failures against one address impose a
+	// minimum gap between attempts, so a distributed guessing campaign is
+	// bounded even when it never trips a single per-IP limit.
+	if wait, throttled := a.loginThrottle.tooSoon(email); throttled {
+		w.Header().Set("Retry-After", fmt.Sprintf("%.0f", wait.Seconds()+1))
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "too many sign-in attempts — please wait a minute and try again")
+		return
+	}
+
+	// Bound concurrent bcrypt work (finding F7): when saturated, reject fast
+	// rather than queueing CPU-heavy work for attackers to amplify.
+	if !a.bcryptAcquire() {
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusServiceUnavailable, "service_busy", "the sign-in service is busy — please try again in a moment")
+		return
+	}
+
+	user, err := a.store.UserByEmail(r.Context(), email)
 	known := err == nil
 
 	// Always perform one bcrypt comparison: against the real hash when the
@@ -116,11 +141,16 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		hash = user.PasswordHash
 	}
 	passwordOK := auth.VerifyPassword(hash, req.Password)
+	a.bcryptRelease()
 
 	if !known || !passwordOK {
+		if known {
+			a.loginThrottle.recordFailure(email)
+		}
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "email address or password is incorrect")
 		return
 	}
+	a.loginThrottle.recordSuccess(email)
 	// Disabled status is revealed only after the correct password, so it
 	// cannot be used to probe account states (finding F6).
 	if user.Disabled {
@@ -299,7 +329,13 @@ func (a *API) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	// Validate before redeeming so a malformed password does not consume the
 	// single-use token.
+	if !a.bcryptAcquire() {
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusServiceUnavailable, "service_busy", "the service is busy — please try again in a moment")
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
+	a.bcryptRelease()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_password", err.Error())
 		return
@@ -382,6 +418,10 @@ func (a *API) createSessionAndRespond(w http.ResponseWriter, r *http.Request, us
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not create a sign-in session")
 		return
 	}
+	// Bound concurrent sessions per account (finding F15): the oldest
+	// sessions are evicted, never the newest, so the resident signing in is
+	// never refused. Failure to enforce must not block sign-in.
+	_ = a.store.EnforceSessionCap(r.Context(), user.ID, maxSessionsPerAccount, a.now())
 
 	a.setSessionCookie(w, rawToken, expires)
 	writeJSON(w, status, authResponse{User: user, CSRFToken: csrfToken, ExpiresAt: expires})

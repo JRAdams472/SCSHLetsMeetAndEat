@@ -30,7 +30,11 @@ services:
   mailpit: !reset null
 
   caddy:
-    image: caddy:2.9-alpine
+    # Custom build: stock Caddy has no rate limiting and the request_body
+    # directive needs v2.10+. See deploy/Dockerfile.caddy.
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.caddy
     container_name: meetandeat-caddy
     environment:
       - SITE_DOMAIN=${SITE_DOMAIN:?Set SITE_DOMAIN in .env, e.g. meetandeat.example.org}

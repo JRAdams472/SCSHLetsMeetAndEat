@@ -116,6 +116,30 @@ func runWithSignals(stop <-chan os.Signal) error {
 		slog.Info("email reminders disabled: set EMAIL_ENABLED=true with SMTP settings to enable")
 	}
 
+	// Session hygiene: expired sessions are never honored at sign-in time,
+	// but sweeping them hourly keeps the table honest — a member reviewing
+	// where they are signed in should not share storage with months of dead
+	// sessions, and the inventory stays meaningful.
+	go func() {
+		janitorStore := store.New(database)
+		sweep := func() {
+			if err := janitorStore.DeleteExpiredSessions(workerCtx, time.Now().UTC()); err != nil {
+				slog.Warn("expired session sweep failed", "error", err)
+			}
+		}
+		sweep()
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-workerCtx.Done():
+				return
+			case <-ticker.C:
+				sweep()
+			}
+		}
+	}()
+
 	if stop == nil {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)

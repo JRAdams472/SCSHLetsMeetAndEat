@@ -113,4 +113,116 @@ describe("api proxy route", () => {
         : [response.headers.get("set-cookie")];
     expect(cookies.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("forwards only the canonical X-Real-IP, never visitor-supplied XFF (finding F4)", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const request = new NextRequest("http://localhost:3000/api/v1/events", {
+      method: "GET",
+      headers: {
+        "x-real-ip": "203.0.113.55",
+        "x-forwarded-for": "9.9.9.9",
+      },
+    });
+    await GET(request, context(["events"]));
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = init.headers as Headers;
+    expect(headers.get("x-forwarded-for")).toBe("203.0.113.55");
+    expect(headers.get("x-real-ip")).toBeNull();
+  });
+
+  it("forwards no client identity when the edge header is absent", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    // A direct visitor can supply X-Forwarded-For, but with no trusted edge
+    // X-Real-IP present, nothing may be forwarded — otherwise the visitor
+    // chooses their own rate-limit identity.
+    const request = new NextRequest("http://localhost:3000/api/v1/events", {
+      method: "GET",
+      headers: { "x-forwarded-for": "9.9.9.9" },
+    });
+    await GET(request, context(["events"]));
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = init.headers as Headers;
+    expect(headers.get("x-forwarded-for")).toBeNull();
+  });
+
+  it("rejects oversized declared bodies before reading them (finding F3)", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const request = new NextRequest("http://localhost:3000/api/v1/auth/login", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(3 * 1024 * 1024),
+      },
+      body: "{}",
+    });
+    const response = await POST(request, context(["auth", "login"]));
+
+    expect(response.status).toBe(413);
+    const body = (await response.json()) as { error?: { code?: string } };
+    expect(body.error?.code).toBe("request_too_large");
+    // The body must never have been sent upstream.
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects streaming bodies that grow past the cap mid-read", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    // No content-length: the cap must apply while streaming, not just from
+    // the declared size.
+    const oversized = new Uint8Array(2 * 1024 * 1024 + 100);
+    const request = new NextRequest("http://localhost:3000/api/v1/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: oversized,
+    });
+    const response = await POST(request, context(["auth", "login"]));
+
+    expect(response.status).toBe(413);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("allows uploads up to the larger multipart cap", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response("{}", { status: 201, headers: { "content-type": "application/json" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    // 3 MB is over the JSON cap but under the upload cap — legitimate image
+    // uploads must not be rejected by the JSON-sized limit.
+    const uploadBytes = new Uint8Array(3 * 1024 * 1024);
+    const request = new NextRequest("http://localhost:3000/api/v1/admin/uploads", {
+      method: "POST",
+      headers: { "content-type": "multipart/form-data; boundary=abc" },
+      body: uploadBytes,
+    });
+    const response = await POST(request, context(["admin", "uploads"]));
+
+    expect(response.status).toBe(201);
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("passes ordinary-sized JSON bodies through", async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(init.body).toBeTruthy();
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const request = new NextRequest("http://localhost:3000/api/v1/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "a@example.com", password: "x" }),
+    });
+    const response = await POST(request, context(["auth", "login"]));
+    expect(response.status).toBe(200);
+  });
 });

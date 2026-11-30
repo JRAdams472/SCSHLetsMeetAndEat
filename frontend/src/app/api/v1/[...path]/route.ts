@@ -7,10 +7,16 @@ import type { NextRequest } from "next/server";
  * — this handler reads API_INTERNAL_URL per request, so the same image works
  * in every environment.
  *
- * Only the headers the API actually uses are forwarded. The client IP is
- * passed along as X-Forwarded-For for the backend's use once trusted-proxy
- * support lands in the hardening phase; today the backend measures rate
- * limits by direct peer.
+ * Client-IP forwarding (finding F4): only the canonical X-Real-IP written by
+ * the trusted edge proxy (Caddy) is forwarded, never a visitor-supplied
+ * X-Forwarded-For — the visitor controls that header, so copying it would
+ * let them choose a fresh rate-limit identity per request. When no trusted
+ * edge is present (local development), nothing is forwarded and the backend
+ * keys on the direct peer.
+ *
+ * Body size (finding F3): request bodies are capped BEFORE buffering, so a
+ * multi-gigabyte POST cannot exhaust frontend memory ahead of the backend's
+ * own limits. Oversized bodies are rejected with 413.
  */
 
 const HOP_BY_HOP = new Set([
@@ -26,8 +32,73 @@ const HOP_BY_HOP = new Set([
   "content-length",
 ]);
 
+/**
+ * Caps mirror the backend's own limits with headroom for multipart framing,
+ * so borderline uploads still reach the backend's friendlier validation
+ * errors instead of a bare proxy rejection.
+ */
+const JSON_BODY_CAP_BYTES = 2 * 1024 * 1024;
+const UPLOAD_BODY_CAP_BYTES = 8 * 1024 * 1024;
+
 function backendBaseUrl(): string {
   return process.env.API_INTERNAL_URL ?? "http://localhost:8080";
+}
+
+function bodyCapFor(path: string[]): number {
+  return path[0] === "admin" && path[1] === "uploads"
+    ? UPLOAD_BODY_CAP_BYTES
+    : JSON_BODY_CAP_BYTES;
+}
+
+/**
+ * Reads the request body with a hard byte cap. Returns null when the body
+ * exceeds the cap — the stream is cancelled so the bytes are never fully
+ * materialized in memory.
+ */
+async function readBodyCapped(request: NextRequest, cap: number): Promise<ArrayBuffer | null> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null) {
+    const length = Number.parseInt(declared, 10);
+    if (Number.isFinite(length) && length > cap) {
+      return null;
+    }
+  }
+  if (!request.body) {
+    return new ArrayBuffer(0);
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > cap) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer as ArrayBuffer;
+}
+
+function tooLargeResponse(): Response {
+  return Response.json(
+    { error: { code: "request_too_large", message: "that request is too large" } },
+    { status: 413 },
+  );
 }
 
 async function proxy(request: NextRequest, path: string[]): Promise<Response> {
@@ -39,9 +110,14 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
       forwardHeaders.set(name, value);
     }
   }
-  const clientIp = request.headers.get("x-forwarded-for") ?? "";
-  if (clientIp) {
-    forwardHeaders.set("x-forwarded-for", clientIp);
+  forwardHeaders.delete("x-forwarded-for");
+  forwardHeaders.delete("x-real-ip");
+  // Only the edge-written canonical client IP is forwarded. A visitor can
+  // supply their own X-Forwarded-For, but they cannot supply X-Real-IP that
+  // survives the edge, because Caddy overwrites it on every request.
+  const realIp = request.headers.get("x-real-ip");
+  if (realIp) {
+    forwardHeaders.set("x-forwarded-for", realIp);
   }
   // The backend's same-origin check compares the Origin header against the
   // public host, which is this frontend's host — not the backend's internal
@@ -51,10 +127,15 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
     forwardHeaders.set("x-forwarded-host", publicHost);
   }
 
-  // Binary-safe: arrayBuffer preserves multipart image uploads byte-for-byte,
-  // where text() would mangle anything that is not valid UTF-8.
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
-  const body = hasBody ? await request.arrayBuffer() : undefined;
+  let body: ArrayBuffer | undefined;
+  if (hasBody) {
+    const capped = await readBodyCapped(request, bodyCapFor(path));
+    if (capped === null) {
+      return tooLargeResponse();
+    }
+    body = capped;
+  }
 
   let upstream: Response;
   try {

@@ -79,57 +79,94 @@ export function toClubEvent(event: ApiEvent): ClubEvent {
   };
 }
 
+/**
+ * Thrown when the backend cannot answer honestly — unreachable, throttled
+ * (429), or failing (5xx). Pages render a clear "try again" message through
+ * the error boundary instead of silently showing no events or a signed-out
+ * header (finding F2). Legitimate empty answers (no events, not signed in)
+ * never throw.
+ */
+export class ServiceUnavailableError extends Error {
+  constructor(message = "the server is unavailable right now") {
+    super(message);
+    this.name = "ServiceUnavailableError";
+  }
+}
+
+/**
+ * The visitor's real IP as written by the trusted edge proxy, or null when
+ * there is no edge (local development) or no request context (tests, build).
+ * Visitor-supplied X-Forwarded-For is never read here: only the canonical
+ * X-Real-IP the edge overwrites on every request (finding F4).
+ */
+async function edgeClientIp(): Promise<string | null> {
+  try {
+    const { headers: nextHeaders } = await import("next/headers");
+    const incoming = await nextHeaders();
+    return incoming.get("x-real-ip");
+  } catch {
+    // No request context (tests, build-time evaluation): nothing to forward.
+    return null;
+  }
+}
+
 async function apiFetch(path: string, cookieHeader?: string): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (cookieHeader) {
     headers.Cookie = cookieHeader;
   }
-  return fetch(`${backendBaseUrl()}${path}`, {
-    headers,
-    cache: "no-store",
-  });
+  const clientIp = await edgeClientIp();
+  if (clientIp) {
+    headers["X-Forwarded-For"] = clientIp;
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${backendBaseUrl()}${path}`, {
+      headers,
+      cache: "no-store",
+      // A hung backend must become a visible error within seconds, not a
+      // page that loads forever (finding F2 — honest degradation).
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (cause) {
+    throw new ServiceUnavailableError(
+      `the server could not be reached: ${cause instanceof Error ? cause.message : "unknown"}`,
+    );
+  }
+  if (response.status === 429 || response.status >= 500) {
+    throw new ServiceUnavailableError(`the server answered with status ${response.status}`);
+  }
+  return response;
 }
 
 /** All publicly visible events (draft and future-scheduled excluded server-side). */
 export async function fetchPublicEvents(): Promise<ClubEvent[]> {
-  try {
-    const response = await apiFetch("/api/v1/events");
-    if (!response.ok) {
-      return [];
-    }
-    const body = (await response.json()) as { events?: ApiEvent[] };
-    return (body.events ?? []).map(toClubEvent);
-  } catch {
+  const response = await apiFetch("/api/v1/events");
+  if (!response.ok) {
     return [];
   }
+  const body = (await response.json()) as { events?: ApiEvent[] };
+  return (body.events ?? []).map(toClubEvent);
 }
 
 /** One publicly visible event, or null when missing, unpublished, or unreachable. */
 export async function fetchPublicEvent(id: string): Promise<ClubEvent | null> {
-  try {
-    const response = await apiFetch(`/api/v1/events/${encodeURIComponent(id)}`);
-    if (!response.ok) {
-      return null;
-    }
-    const body = (await response.json()) as { event?: ApiEvent };
-    return body.event ? toClubEvent(body.event) : null;
-  } catch {
+  const response = await apiFetch(`/api/v1/events/${encodeURIComponent(id)}`);
+  if (!response.ok) {
     return null;
   }
+  const body = (await response.json()) as { event?: ApiEvent };
+  return body.event ? toClubEvent(body.event) : null;
 }
 
 /** A CMS content block, or null when it does not exist yet. */
 export async function fetchContent(key: string): Promise<ApiContent | null> {
-  try {
-    const response = await apiFetch(`/api/v1/content/${encodeURIComponent(key)}`);
-    if (!response.ok) {
-      return null;
-    }
-    const body = (await response.json()) as { content?: ApiContent };
-    return body.content ?? null;
-  } catch {
+  const response = await apiFetch(`/api/v1/content/${encodeURIComponent(key)}`);
+  if (!response.ok) {
     return null;
   }
+  const body = (await response.json()) as { content?: ApiContent };
+  return body.content ?? null;
 }
 
 export interface SessionInfo {
@@ -145,19 +182,15 @@ export async function fetchMe(cookieHeader?: string): Promise<SessionInfo | null
   if (!cookieHeader || !cookieHeader.includes("meetandeat_session=")) {
     return null;
   }
-  try {
-    const response = await apiFetch("/api/v1/auth/me", cookieHeader);
-    if (!response.ok) {
-      return null;
-    }
-    const body = (await response.json()) as { user?: ApiUser; csrf_token?: string };
-    if (!body.user || !body.csrf_token) {
-      return null;
-    }
-    return { user: body.user, csrfToken: body.csrf_token };
-  } catch {
+  const response = await apiFetch("/api/v1/auth/me", cookieHeader);
+  if (!response.ok) {
     return null;
   }
+  const body = (await response.json()) as { user?: ApiUser; csrf_token?: string };
+  if (!body.user || !body.csrf_token) {
+    return null;
+  }
+  return { user: body.user, csrfToken: body.csrf_token };
 }
 
 /** The signed-in member's own signups (active and cancelled). */
@@ -165,16 +198,12 @@ export async function fetchMySignups(cookieHeader?: string): Promise<ApiSignup[]
   if (!cookieHeader || !cookieHeader.includes("meetandeat_session=")) {
     return [];
   }
-  try {
-    const response = await apiFetch("/api/v1/me/signups", cookieHeader);
-    if (!response.ok) {
-      return [];
-    }
-    const body = (await response.json()) as { signups?: ApiSignup[] };
-    return body.signups ?? [];
-  } catch {
+  const response = await apiFetch("/api/v1/me/signups", cookieHeader);
+  if (!response.ok) {
     return [];
   }
+  const body = (await response.json()) as { signups?: ApiSignup[] };
+  return body.signups ?? [];
 }
 
 /* ------------------------------------------------------------------ */
@@ -194,16 +223,12 @@ export async function fetchAdminEvents(cookieHeader?: string): Promise<ApiEvent[
   if (!cookieHeader) {
     return [];
   }
-  try {
-    const response = await apiFetch("/api/v1/admin/events", cookieHeader);
-    if (!response.ok) {
-      return [];
-    }
-    const body = (await response.json()) as { events?: ApiEvent[] };
-    return body.events ?? [];
-  } catch {
+  const response = await apiFetch("/api/v1/admin/events", cookieHeader);
+  if (!response.ok) {
     return [];
   }
+  const body = (await response.json()) as { events?: ApiEvent[] };
+  return body.events ?? [];
 }
 
 /** One event by id including drafts (admin only). */
@@ -211,16 +236,12 @@ export async function fetchAdminEvent(id: string, cookieHeader?: string): Promis
   if (!cookieHeader) {
     return null;
   }
-  try {
-    const response = await apiFetch(`/api/v1/admin/events/${encodeURIComponent(id)}`, cookieHeader);
-    if (!response.ok) {
-      return null;
-    }
-    const body = (await response.json()) as { event?: ApiEvent };
-    return body.event ?? null;
-  } catch {
+  const response = await apiFetch(`/api/v1/admin/events/${encodeURIComponent(id)}`, cookieHeader);
+  if (!response.ok) {
     return null;
   }
+  const body = (await response.json()) as { event?: ApiEvent };
+  return body.event ?? null;
 }
 
 /** Email delivery status for the admin dashboard (admin only). */
@@ -232,15 +253,11 @@ export interface EmailStatus {
 /** Fetches the reminder email delivery status. Returns null on failure so the
  * dashboard can simply omit the card rather than erroring the whole page. */
 export async function fetchEmailStatus(cookieHeader: string): Promise<EmailStatus | null> {
-  try {
-    const response = await apiFetch("/api/v1/admin/email-status", cookieHeader);
-    if (!response.ok) {
-      return null;
-    }
-    return (await response.json()) as EmailStatus;
-  } catch {
+  const response = await apiFetch("/api/v1/admin/email-status", cookieHeader);
+  if (!response.ok) {
     return null;
   }
+  return (await response.json()) as EmailStatus;
 }
 
 /** The signup roster for one event with member names and emails (admin only). */
@@ -248,16 +265,12 @@ export async function fetchAdminRoster(id: string, cookieHeader?: string): Promi
   if (!cookieHeader) {
     return [];
   }
-  try {
-    const response = await apiFetch(`/api/v1/admin/events/${encodeURIComponent(id)}/signups`, cookieHeader);
-    if (!response.ok) {
-      return [];
-    }
-    const body = (await response.json()) as { signups?: AdminRosterEntry[] };
-    return body.signups ?? [];
-  } catch {
+  const response = await apiFetch(`/api/v1/admin/events/${encodeURIComponent(id)}/signups`, cookieHeader);
+  if (!response.ok) {
     return [];
   }
+  const body = (await response.json()) as { signups?: AdminRosterEntry[] };
+  return body.signups ?? [];
 }
 
 /** All registered users (admin only). */
@@ -265,16 +278,12 @@ export async function fetchAdminUsers(cookieHeader?: string): Promise<ApiUser[]>
   if (!cookieHeader) {
     return [];
   }
-  try {
-    const response = await apiFetch("/api/v1/admin/users", cookieHeader);
-    if (!response.ok) {
-      return [];
-    }
-    const body = (await response.json()) as { users?: ApiUser[] };
-    return body.users ?? [];
-  } catch {
+  const response = await apiFetch("/api/v1/admin/users", cookieHeader);
+  if (!response.ok) {
     return [];
   }
+  const body = (await response.json()) as { users?: ApiUser[] };
+  return body.users ?? [];
 }
 
 /** All CMS content blocks (admin only). */
@@ -282,16 +291,12 @@ export async function fetchAdminContentList(cookieHeader?: string): Promise<ApiC
   if (!cookieHeader) {
     return [];
   }
-  try {
-    const response = await apiFetch("/api/v1/admin/content", cookieHeader);
-    if (!response.ok) {
-      return [];
-    }
-    const body = (await response.json()) as { content?: ApiContent[] };
-    return body.content ?? [];
-  } catch {
+  const response = await apiFetch("/api/v1/admin/content", cookieHeader);
+  if (!response.ok) {
     return [];
   }
+  const body = (await response.json()) as { content?: ApiContent[] };
+  return body.content ?? [];
 }
 
 /**

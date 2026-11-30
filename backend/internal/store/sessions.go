@@ -141,3 +141,75 @@ func (s *Store) SetSessionMFAVerified(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE sessions SET mfa_verified = 1 WHERE id = ?", id)
 	return err
 }
+
+const sessionColumns = `id, user_id, csrf_token, created_at, expires_at, ip_address, user_agent, mfa_verified`
+
+// ListSessionsForUser returns the user's unexpired sessions, newest first,
+// so the account holder can review where they are signed in (finding F15).
+func (s *Store) ListSessionsForUser(ctx context.Context, userID int64, now time.Time) ([]Session, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+sessionColumns+` FROM sessions
+		WHERE user_id = ? AND expires_at > ?
+		ORDER BY created_at DESC`, userID, formatAuthSQLiteTime(now))
+	if err != nil {
+		return nil, fmt.Errorf("listing sessions for user: %w", err)
+	}
+	defer rows.Close()
+
+	var sessions []Session
+	for rows.Next() {
+		session, err := scanSession(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning session: %w", err)
+		}
+		sessions = append(sessions, session)
+	}
+	return sessions, rows.Err()
+}
+
+// DeleteOtherSessionsForUser removes every session belonging to userID except
+// keepID — the "sign out all other devices" action. It is not an error when
+// no other sessions exist.
+func (s *Store) DeleteOtherSessionsForUser(ctx context.Context, userID int64, keepID string) error {
+	if _, err := s.db.ExecContext(ctx,
+		"DELETE FROM sessions WHERE user_id = ? AND id != ?", userID, keepID); err != nil {
+		return fmt.Errorf("deleting other sessions for user: %w", err)
+	}
+	return nil
+}
+
+// DeleteSessionForUser removes one session only when it belongs to userID, so
+// members can revoke individual devices without being able to touch anyone
+// else's sessions. Returns ErrNotFound when no matching row exists.
+func (s *Store) DeleteSessionForUser(ctx context.Context, userID int64, id string) error {
+	result, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE id = ? AND user_id = ?", id, userID)
+	if err != nil {
+		return fmt.Errorf("deleting session for user: %w", err)
+	}
+	if affected, err := result.RowsAffected(); err != nil {
+		return fmt.Errorf("checking deleted session rows: %w", err)
+	} else if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// EnforceSessionCap keeps at most cap active sessions for userID by deleting
+// the oldest excess ones (finding F15). Evicting the oldest — rather than
+// rejecting the newest sign-in — means a resident is never locked out of
+// their own account for having signed in too many times.
+func (s *Store) EnforceSessionCap(ctx context.Context, userID int64, cap int, now time.Time) error {
+	if cap <= 0 {
+		return nil
+	}
+	// created_at ties are broken by rowid so the ordering is deterministic:
+	// sessions created in the same second would otherwise evict arbitrarily.
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE rowid IN (
+		SELECT rowid FROM sessions
+		WHERE user_id = ? AND expires_at > ?
+		ORDER BY created_at DESC, rowid DESC
+		LIMIT -1 OFFSET ?)`, userID, formatAuthSQLiteTime(now), cap); err != nil {
+		return fmt.Errorf("enforcing session cap: %w", err)
+	}
+	return nil
+}
