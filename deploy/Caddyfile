@@ -1,0 +1,38 @@
+# Caddy reverse proxy for the production deployment of Lets Meet & Eat.
+# Caddy provisions and renews Let's Encrypt certificates automatically once
+# DNS points at the host — no certbot, no cron, no extra utilities.
+#
+# Set SITE_DOMAIN in .env (e.g. meetandeat.example.org) before starting the
+# production compose file. For a first boot before DNS is ready you can use
+# a hosts entry and https://localhost instead, accepting the self-signed
+# warning during setup only.
+
+{$SITE_DOMAIN:localhost} {
+	# Compress text responses; images are already compressed.
+	encode zstd gzip
+
+	# Everything goes through the Next.js frontend, which proxies /api/v1/*
+	# to the backend with the client IP in X-Forwarded-For. Caddy appends the
+	# real client IP automatically (trusted_proxies is not needed here because
+	# Caddy itself is the outermost hop).
+	reverse_proxy frontend:3000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote_host}
+	}
+
+	# Security-minded headers at the edge. The backend sets its own too;
+	# duplicates are harmless but keep these minimal.
+	header {
+		# Never send this site over plain HTTP once TLS is live.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		# Basic hardening consistent with the backend's headers.
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# Access logs to stdout for docker logs.
+	log {
+		output stdout
+		format console
+	}
+}

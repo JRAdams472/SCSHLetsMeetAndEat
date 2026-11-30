@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -210,5 +211,38 @@ func TestAdditionalSignupValidationAndUnavailableEvent(t *testing.T) {
 	requireStatus(t, response, http.StatusOK)
 	if !bytes.Contains(response.Body, []byte(`"id"`)) || !bytes.Contains(response.Body, []byte(signup.Status)) {
 		t.Errorf("admin signup list response did not contain expected signup data: %s", string(response.Body))
+	}
+}
+
+func TestAdminEmailStatusReportsDisabledWithCounts(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.mustRegister(bootstrapAdminEmail, "Admin Person")
+
+	response := admin.doJSON(http.MethodGet, "/api/v1/admin/email-status", nil, false)
+	if response.Status != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", response.Status, response.Body)
+	}
+	var body struct {
+		Enabled bool           `json:"enabled"`
+		Counts  map[string]int `json:"counts"`
+	}
+	if err := json.Unmarshal(response.Body, &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Enabled {
+		t.Fatal("harness has no email worker; expected enabled false")
+	}
+	if _, ok := body.Counts["pending"]; !ok {
+		t.Fatalf("expected counts shape with pending key, got %+v", body.Counts)
+	}
+}
+
+func TestAdminEmailStatusRequiresAdmin(t *testing.T) {
+	h := newHarness(t)
+	member := h.client()
+	response := member.doJSON(http.MethodGet, "/api/v1/admin/email-status", nil, false)
+	if response.Status == http.StatusOK {
+		t.Fatal("anonymous visitor must not read admin email status")
 	}
 }

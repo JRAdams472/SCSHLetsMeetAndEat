@@ -91,3 +91,9 @@ jobs:
         env:
           SESSION_SECRET: ci-placeholder-not-a-real-secret
         run: docker compose config --quiet
+
+      - name: Validate production overlay
+        env:
+          SESSION_SECRET: ci-placeholder-not-a-real-secret
+          SITE_DOMAIN: ci-placeholder.example.org
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet

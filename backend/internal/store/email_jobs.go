@@ -103,6 +103,49 @@ func (s *Store) MarkEmailJobFailed(ctx context.Context, id int64, message string
 	return rowsAffectedOrNotFound(result, id)
 }
 
+// FailEmailJobAttempt records a failed delivery attempt atomically: the
+// attempt count is incremented, the error message stored, and the job is
+// moved to failed status only once it has reached maxAttempts. Jobs below the
+// limit stay pending so the worker retries them on a later pass.
+func (s *Store) FailEmailJobAttempt(ctx context.Context, id int64, message string, maxAttempts int) error {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	const query = `UPDATE email_jobs
+		SET attempts = attempts + 1,
+			last_error = ?,
+			status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE status END,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?`
+
+	result, err := s.db.ExecContext(ctx, query, message, maxAttempts, id)
+	if err != nil {
+		return fmt.Errorf("recording failed attempt for email job %d: %w", id, err)
+	}
+	return rowsAffectedOrNotFound(result, id)
+}
+
+// CountEmailJobsByStatus returns the number of jobs in each status, for
+// administrative visibility.
+func (s *Store) CountEmailJobsByStatus(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM email_jobs GROUP BY status`)
+	if err != nil {
+		return nil, fmt.Errorf("counting email jobs: %w", err)
+	}
+	defer rows.Close()
+
+	counts := map[string]int{"pending": 0, "sent": 0, "failed": 0}
+	for rows.Next() {
+		var status string
+		var count int
+		if err := rows.Scan(&status, &count); err != nil {
+			return nil, fmt.Errorf("scanning email job count: %w", err)
+		}
+		counts[status] = count
+	}
+	return counts, rows.Err()
+}
+
 func validateEmailJobInput(in EmailJobInput) error {
 	if strings.TrimSpace(in.ToAddress) == "" {
 		return errors.New("email recipient is required")

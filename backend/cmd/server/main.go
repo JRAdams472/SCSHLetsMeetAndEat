@@ -15,7 +15,10 @@ import (
 
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/config"
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/db"
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/emailworker"
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/mailer"
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/server"
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
 )
 
 func main() {
@@ -76,6 +79,34 @@ func runWithSignals(stop <-chan os.Signal) error {
 		errCh <- nil
 	}()
 
+	// Email reminders are opt-in: many VPS providers block outbound SMTP
+	// ports, so the site must work fully with email disabled. When enabled,
+	// the worker delivers queued reminder jobs in the background and delivery
+	// failures are visible to administrators on the dashboard.
+	workerCtx, stopWorker := context.WithCancel(context.Background())
+	defer stopWorker()
+	if cfg.EmailEnabled {
+		sender := mailer.NewSender(mailer.Config{
+			Host:     cfg.SMTPHost,
+			Port:     cfg.SMTPPort,
+			Username: cfg.SMTPUsername,
+			Password: cfg.SMTPPassword,
+			From:     cfg.SMTPFrom,
+			TLSMode:  cfg.SMTPTLSMode,
+		})
+		worker := emailworker.New(store.New(database), sender, emailworker.Config{
+			Interval: time.Duration(cfg.EmailWorkerIntervalSeconds) * time.Second,
+		})
+		go func() {
+			if err := worker.Start(workerCtx); err != nil {
+				slog.Error("email worker exited with error", "error", err)
+			}
+		}()
+		slog.Info("email reminders enabled", "smtp_host", cfg.SMTPHost, "smtp_port", cfg.SMTPPort)
+	} else {
+		slog.Info("email reminders disabled: set EMAIL_ENABLED=true with SMTP settings to enable")
+	}
+
 	if stop == nil {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
@@ -93,6 +124,7 @@ func runWithSignals(stop <-chan os.Signal) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 
+	stopWorker()
 	if err := srv.Shutdown(ctx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}

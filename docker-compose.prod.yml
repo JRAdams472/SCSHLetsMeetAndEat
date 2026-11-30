@@ -1,0 +1,52 @@
+# Production overlay: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# What changes versus the development stack:
+#   - Caddy fronts the site with automatic HTTPS (Let's Encrypt).
+#   - Backend and frontend no longer publish ports to the host — the only
+#     public entrypoint is Caddy on 80/443.
+#   - ENVIRONMENT defaults to production, which turns on HSTS at the backend
+#     and secure cookies.
+#   - Mailpit is removed: production email goes to a real SMTP relay, or
+#     EMAIL_ENABLED=false disables reminders entirely.
+#
+# Required .env values: SITE_DOMAIN, SESSION_SECRET, and either working SMTP
+# settings or EMAIL_ENABLED=false. See docs/operations.md.
+
+services:
+  backend:
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      # Production email defaults to a real relay on the submission port.
+      # Set EMAIL_ENABLED=false if the host blocks outbound SMTP.
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_TLS_MODE=${SMTP_TLS_MODE:-starttls}
+    ports: !reset []
+    depends_on: !reset []
+
+  frontend:
+    ports: !reset []
+
+  mailpit: !reset null
+
+  caddy:
+    image: caddy:2.9-alpine
+    container_name: meetandeat-caddy
+    environment:
+      - SITE_DOMAIN=${SITE_DOMAIN:?Set SITE_DOMAIN in .env, e.g. meetandeat.example.org}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:

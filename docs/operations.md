@@ -21,9 +21,15 @@ All variables are documented in `.env.example`. Copy it to `.env` (never commit
 | `RATE_LIMIT_GLOBAL_RPS` / `RATE_LIMIT_GLOBAL_BURST` | `20` / `40` | Per-client-IP token bucket applied to every request. |
 | `RATE_LIMIT_AUTH_RPS` / `RATE_LIMIT_AUTH_BURST` | `0.1` / `5` | Strictest bucket, applied to `/api/v1/auth/*` to slow password guessing. One try per 10 seconds sustained. |
 | `RATE_LIMIT_MUTATION_RPS` / `RATE_LIMIT_MUTATION_BURST` | `1` / `10` | Bucket for non-auth API mutations (event edits, signups, content). |
+| `EMAIL_ENABLED`      | `true` (local)               | Master switch for reminder delivery. Set `false` when the host blocks outbound SMTP — the site works fully without it. |
 | `SMTP_HOST`          | `mailpit`                    | SMTP server the backend sends mail through.                    |
-| `SMTP_PORT`          | `1025`                       | SMTP port.                                                     |
+| `SMTP_PORT`          | `1025`                       | SMTP port (`587` typical for real relays, `465` for implicit TLS). |
+| `SMTP_TLS_MODE`      | `none` (local)               | `none` for Mailpit, `starttls` for port 587, `tls` for port 465. |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | empty      | Optional SMTP auth for real relays.                            |
 | `SMTP_FROM`          | `no-reply@meetandeat.local`  | Sender address for outgoing mail.                              |
+| `EMAIL_WORKER_INTERVAL_SECONDS` | `60`          | How often the queue is polled.                                 |
+| `TRUSTED_PROXIES`    | `172.16.0.0/12`              | Proxy IPs/CIDRs whose X-Forwarded-For is trusted for rate limiting. |
+| `SITE_DOMAIN`        | _(production only)_          | Public domain Caddy serves and certificates are issued for.    |
 | `NEXT_PUBLIC_API_URL`| `http://localhost:8080`      | Browser-facing backend URL, used by the frontend in later phases. |
 
 Compose-required variables: `SESSION_SECRET` is **required** — compose will fail
@@ -121,3 +127,94 @@ Acceptance criteria for phase 1:
 
 Quick local check: `scripts/verify.sh` (Git Bash/macOS/Linux) or
 `scripts\verify.cmd` (Windows).
+
+
+## Email reminders (Phase 5)
+
+Signed-up members receive two reminders per event: one three days before and
+one on the morning of the event. Reminders are queued in the database when a
+member signs up (and reconciled when they cancel), then delivered by a
+background worker that polls the queue once a minute.
+
+**Email is opt-in and degrades gracefully.** Many VPS providers block outbound
+SMTP ports (25/587/465) by default — often you must open a support ticket to
+unblock them. If the host cannot send mail:
+
+```
+EMAIL_ENABLED=false
+```
+
+The site then works fully without reminders: signups, capacity, and every
+other feature are unaffected. The admin dashboard shows the email state either
+way — on or off, how many reminders are waiting, sent, or failed — so nothing
+fails silently. If reminders are queued while email is off, they are still
+delivered when email is later turned on (unless their time has long passed;
+workers only send jobs as they come due).
+
+For production with a real relay, configure for example:
+
+```
+EMAIL_ENABLED=true
+SMTP_HOST=smtp-relay.example.com
+SMTP_PORT=587
+SMTP_TLS_MODE=starttls
+SMTP_USERNAME=your-username
+SMTP_PASSWORD=your-password
+SMTP_FROM=club@your-domain.org
+```
+
+Use `SMTP_TLS_MODE=tls` with port 465 for implicit-TLS providers. Locally,
+Mailpit captures everything at http://localhost:8025 — no real mail is sent.
+
+**Retry behavior.** A failed delivery is retried on later passes; after 3
+attempts the job is marked failed with the error visible in the database and
+counted on the dashboard. Repeated failures almost always mean the host blocks
+outbound SMTP or the relay credentials are wrong.
+
+## Production deployment with Caddy (Phase 5)
+
+`docker-compose.prod.yml` overlays the development stack with a Caddy reverse
+proxy that provides automatic HTTPS (Let's Encrypt certificates are provisioned
+and renewed by Caddy itself — no certbot, no cron):
+
+```
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+Required `.env` additions for production:
+
+- `SITE_DOMAIN` — the public domain, e.g. `meetandeat.example.org`. DNS must
+  point at the host before certificates can be issued.
+- `SESSION_SECRET` — a long random string (required everywhere).
+- Working SMTP settings, or `EMAIL_ENABLED=false`.
+
+The production overlay removes the public backend/frontend port mappings and
+Mailpit: the only public entrypoint is Caddy on ports 80/443. Caddy forwards
+the real client IP to the frontend, which forwards it to the backend in
+`X-Forwarded-For`. The backend trusts these headers only from
+`TRUSTED_PROXIES` (default `172.16.0.0/12`, the Docker networks), so rate
+limits key on real visitor IPs rather than the proxy — and direct internet
+clients cannot spoof their identity because their XFF is only honored when it
+arrives through a trusted proxy.
+
+## Verification commands
+
+Backend:
+
+```
+cd backend
+go test ./... -cover
+go vet ./...
+```
+
+Frontend:
+
+```
+cd frontend
+npm test
+npm run lint
+npm run build
+```
+
+Full stack: `docker compose up -d --build` then browse http://localhost:13000
+(or whichever `FRONTEND_PORT` is configured).

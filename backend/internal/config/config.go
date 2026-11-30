@@ -52,6 +52,28 @@ type Config struct {
 	// UploadsDir is the directory where admin-uploaded images are stored.
 	// Env: UPLOADS_DIR (default: an "uploads" directory beside the database).
 	UploadsDir string
+	// EmailEnabled controls whether the background email worker runs.
+	// Defaults to false: many VPS providers block outbound SMTP ports, so
+	// email is opt-in and the site works fully without it. Env: EMAIL_ENABLED.
+	EmailEnabled bool
+	// SMTPHost, SMTPPort, SMTPUsername, SMTPPassword, SMTPFrom and SMTPTLSMode
+	// configure delivery. TLS mode is none | starttls | tls.
+	// Env: SMTP_HOST, SMTP_PORT (default 587), SMTP_USERNAME, SMTP_PASSWORD,
+	// SMTP_FROM, SMTP_TLS_MODE (default starttls).
+	SMTPHost     string
+	SMTPPort     string
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string
+	SMTPTLSMode  string
+	// EmailWorkerIntervalSeconds tunes the polling interval.
+	// Env: EMAIL_WORKER_INTERVAL_SECONDS (default 60).
+	EmailWorkerIntervalSeconds int
+	// TrustedProxies lists proxy IP addresses whose X-Forwarded-For headers
+	// are trusted for rate limiting. Required when the site sits behind the
+	// Caddy reverse proxy or the frontend dev proxy, otherwise every client
+	// shares the proxy's rate-limit bucket. Env: TRUSTED_PROXIES (comma-separated).
+	TrustedProxies []string
 }
 
 // Load reads configuration from the process environment, applying safe
@@ -93,6 +115,28 @@ func Load() Config {
 	cfg.UploadsDir = os.Getenv("UPLOADS_DIR")
 	if cfg.UploadsDir == "" {
 		cfg.UploadsDir = filepath.Join(filepath.Dir(cfg.DatabasePath), "uploads")
+	}
+
+	if v, ok := lookupBool("EMAIL_ENABLED"); ok {
+		cfg.EmailEnabled = v
+	}
+	cfg.SMTPHost = os.Getenv("SMTP_HOST")
+	cfg.SMTPPort = getenv("SMTP_PORT", "587")
+	cfg.SMTPUsername = os.Getenv("SMTP_USERNAME")
+	cfg.SMTPPassword = os.Getenv("SMTP_PASSWORD")
+	cfg.SMTPFrom = os.Getenv("SMTP_FROM")
+	cfg.SMTPTLSMode = getenv("SMTP_TLS_MODE", "starttls")
+	if secs, err := strconv.Atoi(os.Getenv("EMAIL_WORKER_INTERVAL_SECONDS")); err == nil && secs > 0 {
+		cfg.EmailWorkerIntervalSeconds = secs
+	} else {
+		cfg.EmailWorkerIntervalSeconds = 60
+	}
+	if v := os.Getenv("TRUSTED_PROXIES"); v != "" {
+		for _, part := range strings.Split(v, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				cfg.TrustedProxies = append(cfg.TrustedProxies, trimmed)
+			}
+		}
 	}
 
 	return cfg
