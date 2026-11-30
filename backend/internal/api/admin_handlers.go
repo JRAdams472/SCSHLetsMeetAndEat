@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/markdown"
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
 )
 
 func (a *API) adminListUsers(w http.ResponseWriter, r *http.Request) {
@@ -44,15 +45,131 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "cannot_disable_self", "you cannot disable your own administrator account")
 		return
 	}
-	user, err := a.store.SetUserDisabled(r.Context(), id, *req.Disabled)
+
+	target, err := a.store.UserByID(r.Context(), id)
 	if err != nil {
+		storeError(w, err, "user not found")
+		return
+	}
+	// Privileged accounts may only be disabled or re-enabled by a superuser.
+	if store.CanAdminister(target.Role) && admin.Role != "superuser" {
+		writeError(w, http.StatusForbidden, "forbidden", "only a superuser can disable an administrator account")
+		return
+	}
+
+	user, err := a.store.DisableUser(r.Context(), id, *req.Disabled)
+	if err != nil {
+		if err == store.ErrLastSuperuser {
+			writeError(w, http.StatusConflict, "last_superuser", "you cannot disable the only superuser — appoint another superuser first")
+			return
+		}
 		storeError(w, err, "user not found")
 		return
 	}
 	if *req.Disabled {
 		_ = a.store.DeleteSessionsForUser(r.Context(), id)
 	}
+	action := "enable"
+	if *req.Disabled {
+		action = "disable"
+	}
+	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+		ActorID:  admin.ID,
+		TargetID: id,
+		Action:   action,
+		OldRole:  target.Role,
+		NewRole:  target.Role,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+type adminRoleChangeRequest struct {
+	Role              string `json:"role"`
+	AttestationMethod string `json:"attestation_method"`
+}
+
+// adminChangeUserRole handles POST /api/v1/admin/users/{id}/role. Only a
+// superuser may appoint or remove administrators, and only after recording
+// how they verified the member's identity out of band. The web can never
+// grant the superuser role itself.
+func (a *API) adminChangeUserRole(w http.ResponseWriter, r *http.Request) {
+	superuser, ok := a.requireSuperuser(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var req adminRoleChangeRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.Role != "member" && req.Role != "admin" {
+		writeError(w, http.StatusBadRequest, "invalid_role", "roles can only be changed between member and administrator here")
+		return
+	}
+	if id == superuser.ID {
+		writeError(w, http.StatusBadRequest, "cannot_change_own_role", "you cannot change your own role")
+		return
+	}
+
+	target, err := a.store.UserByID(r.Context(), id)
+	if err != nil {
+		storeError(w, err, "user not found")
+		return
+	}
+	if target.Role == req.Role {
+		writeError(w, http.StatusBadRequest, "role_unchanged", "this account already has that role")
+		return
+	}
+	// Promoting anyone to administrator requires a recorded identity
+	// attestation. Demotions revoke privilege and need no attestation.
+	promoting := store.RoleRank(req.Role) > store.RoleRank(target.Role)
+	if promoting && !store.ValidAttestationMethod(req.AttestationMethod) {
+		writeError(w, http.StatusBadRequest, "attestation_required", "choose how you verified this member's identity before making them an administrator")
+		return
+	}
+
+	updated, err := a.store.ChangeUserRole(r.Context(), id, req.Role)
+	if err != nil {
+		if err == store.ErrLastSuperuser {
+			writeError(w, http.StatusConflict, "last_superuser", "you cannot remove the only superuser — provision another one first")
+			return
+		}
+		storeError(w, err, "user not found")
+		return
+	}
+
+	if promoting {
+		_ = a.store.CreateIdentityAttestation(r.Context(), store.IdentityAttestation{
+			UserID:     id,
+			AttestedBy: superuser.ID,
+			Method:     req.AttestationMethod,
+		})
+	}
+	action := "demote"
+	if promoting {
+		action = "promote"
+	}
+	attestation := ""
+	if promoting {
+		attestation = req.AttestationMethod
+	}
+	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+		ActorID:           superuser.ID,
+		TargetID:          id,
+		Action:            action,
+		OldRole:           target.Role,
+		NewRole:           req.Role,
+		AttestationMethod: attestation,
+	})
+	// Privilege changes take effect immediately for every device the account
+	// is signed in on: all existing sessions are revoked.
+	_ = a.store.DeleteSessionsForUser(r.Context(), id)
+
+	writeJSON(w, http.StatusOK, map[string]any{"user": updated})
 }
 
 func (a *API) getPublicContent(w http.ResponseWriter, r *http.Request) {

@@ -46,12 +46,11 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	role := "member"
-	if a.bootstrapAdminEmail != "" && email == normalizeEmail(a.bootstrapAdminEmail) {
-		role = "admin"
-	}
-
-	user, err := a.store.CreateUser(r.Context(), email, passwordHash, displayName, role)
+	// Public registration always creates a member. There is deliberately no
+	// way to gain a privileged role through this endpoint: administrators are
+	// appointed by a superuser, and the first superuser is provisioned
+	// offline against the target database before public launch.
+	user, err := a.store.CreateUser(r.Context(), email, passwordHash, displayName, "member")
 	if err != nil {
 		storeError(w, err, "user not found")
 		return

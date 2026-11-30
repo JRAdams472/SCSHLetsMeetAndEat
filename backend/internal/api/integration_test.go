@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -26,16 +27,18 @@ const (
 type harness struct {
 	t      *testing.T
 	server *httptest.Server
+	store  *store.Store
 }
 
 type testClient struct {
-	t      *testing.T
-	base   string
-	http   *http.Client
-	csrf   string
-	userID int64
-	role   string
-	email  string
+	t       *testing.T
+	harness *harness
+	base    string
+	http    *http.Client
+	csrf    string
+	userID  int64
+	role    string
+	email   string
 }
 
 type apiResponse struct {
@@ -143,13 +146,14 @@ func newHarness(t *testing.T) *harness {
 	}
 	t.Cleanup(func() { database.Close() })
 
-	app := api.New(store.New(database), false, bootstrapAdminEmail, filepath.Join(t.TempDir(), "uploads"))
+	st := store.New(database)
+	app := api.New(st, false, filepath.Join(t.TempDir(), "uploads"))
 	mux := http.NewServeMux()
 	app.RegisterRoutes(mux)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 
-	return &harness{t: t, server: server}
+	return &harness{t: t, server: server, store: st}
 }
 
 func (h *harness) client() *testClient {
@@ -159,9 +163,10 @@ func (h *harness) client() *testClient {
 		h.t.Fatalf("create cookie jar: %v", err)
 	}
 	return &testClient{
-		t:    h.t,
-		base: h.server.URL,
-		http: &http.Client{Jar: jar},
+		t:       h.t,
+		harness: h,
+		base:    h.server.URL,
+		http:    &http.Client{Jar: jar},
 	}
 }
 
@@ -285,6 +290,35 @@ func (c *testClient) mustRegister(email, displayName string) authEnvelope {
 	if auth.CSRFToken == "" {
 		c.t.Fatalf("registration for %s did not return a CSRF token", email)
 	}
+	return auth
+}
+
+// setRole promotes or demotes a user directly in the store. Test setup uses
+// this because the API itself (correctly) allows role grants only from a
+// superuser with attestation — the role-endpoint tests exercise that path
+// explicitly.
+func (h *harness) setRole(userID int64, role string) {
+	h.t.Helper()
+	if _, err := h.store.ChangeUserRole(context.Background(), userID, role); err != nil {
+		h.t.Fatalf("set role %q for user %d: %v", role, userID, err)
+	}
+}
+
+func (c *testClient) mustRegisterAdmin(email, displayName string) authEnvelope {
+	c.t.Helper()
+	auth := c.mustRegister(email, displayName)
+	c.harness.setRole(auth.User.ID, "admin")
+	auth.User.Role = "admin"
+	c.role = "admin"
+	return auth
+}
+
+func (c *testClient) mustRegisterSuperuser(email, displayName string) authEnvelope {
+	c.t.Helper()
+	auth := c.mustRegister(email, displayName)
+	c.harness.setRole(auth.User.ID, "superuser")
+	auth.User.Role = "superuser"
+	c.role = "superuser"
 	return auth
 }
 
@@ -413,8 +447,10 @@ func TestAuthRegistrationLoginSessionLogoutAndCSRF(t *testing.T) {
 	admin := h.client()
 	adminResponse, adminAuth := admin.register("ADMIN@example.com ", testPassword, "Site Admin")
 	requireStatus(t, adminResponse, http.StatusCreated)
-	if adminAuth.User.Role != "admin" {
-		t.Fatalf("bootstrap user role = %q, want admin", adminAuth.User.Role)
+	// Regression guard for the removed bootstrap path: registering the
+	// former BOOTSTRAP_ADMIN_EMAIL address must never grant a privileged role.
+	if adminAuth.User.Role != "member" {
+		t.Fatalf("first user role = %q, want member (no bootstrap privilege)", adminAuth.User.Role)
 	}
 	if adminAuth.User.Email != bootstrapAdminEmail {
 		t.Fatalf("normalized bootstrap email = %q, want %q", adminAuth.User.Email, bootstrapAdminEmail)
@@ -481,7 +517,7 @@ func TestAuthRegistrationLoginSessionLogoutAndCSRF(t *testing.T) {
 func TestDisabledUsersCannotLoginOrUseExistingSessions(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	adminAuth := admin.mustRegister(bootstrapAdminEmail, "Admin")
+	adminAuth := admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	victim := h.client()
 	victimAuth := victim.mustRegister("victim@example.com", "Victim")
@@ -528,7 +564,7 @@ func TestDisabledUsersCannotLoginOrUseExistingSessions(t *testing.T) {
 func TestAdminRoutesRejectAnonymousAndMembers(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	member := h.client()
 	member.mustRegister("member@example.com", "Member")
 	anonymous := h.client()
@@ -566,7 +602,7 @@ func TestAdminRoutesRejectAnonymousAndMembers(t *testing.T) {
 func TestAdminEventCRUDAndMarkdownSanitization(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	input := validEventInput("Summer Potluck", 12, nil)
 	withoutCSRF := admin.doJSON(http.MethodPost, "/api/v1/admin/events", input, false)
@@ -635,7 +671,7 @@ func TestAdminEventCRUDAndMarkdownSanitization(t *testing.T) {
 func TestPublicEventFilteringByPublicationWindow(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	publicClient := h.client()
 
 	futurePublish := futureTime()
@@ -692,7 +728,7 @@ func TestPublicEventFilteringByPublicationWindow(t *testing.T) {
 func TestSignupValidationCapacityCancellationAndReSignup(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	event := admin.mustCreateEvent(validEventInput("Small Dinner", 3, nil))
 
 	first := h.client()
@@ -758,7 +794,7 @@ func TestSignupValidationCapacityCancellationAndReSignup(t *testing.T) {
 func TestSignupMutationsRequireCSRF(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	event := admin.mustCreateEvent(validEventInput("CSRF Dinner", 4, nil))
 	member := h.client()
 	member.mustRegister("member@example.com", "Member")
@@ -774,7 +810,7 @@ func TestSignupMutationsRequireCSRF(t *testing.T) {
 func TestAdminContentMarkdownSanitizedAndPubliclyAvailable(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	markdown := "Welcome [home](https://example.com/welcome)\n\n" +
 		"![club photo](https://example.com/photo.jpg)\n\n" +
@@ -818,7 +854,7 @@ func TestAdminContentMarkdownSanitizedAndPubliclyAvailable(t *testing.T) {
 func TestSignupQueuesReminderEmailJobs(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	input := validEventInput("Reminder Picnic", 10, nil)
 	input["event_date"] = "2099-08-20"
@@ -851,7 +887,7 @@ func TestSignupQueuesReminderEmailJobs(t *testing.T) {
 func TestListMySignups(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	event := admin.mustCreateEvent(validEventInput("Mine Dinner", 10, nil))
 	other := admin.mustCreateEvent(validEventInput("Other Dinner", 10, nil))
 

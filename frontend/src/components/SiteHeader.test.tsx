@@ -62,8 +62,34 @@ describe("SiteHeader", () => {
     expect(screen.getByRole("button", { name: "Sign Out" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Sign In" })).toBeNull();
   });
-});
 
+  it("shows the Admin link for administrators", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "a@example.com", display_name: "Admin", role: "admin", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader();
+    expect(screen.getByRole("link", { name: "Admin" })).toBeTruthy();
+  });
+
+  it("shows the Admin link for the superuser", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "s@example.com", display_name: "Super", role: "superuser", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader();
+    expect(screen.getByRole("link", { name: "Admin" })).toBeTruthy();
+  });
+
+  it("hides the Admin link from ordinary members", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "m@example.com", display_name: "Mary", role: "member", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader();
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+  });
+});
 describe("SiteFooter", () => {
   it("names the club and community", () => {
     render(<SiteFooter />);

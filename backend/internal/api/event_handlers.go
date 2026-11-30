@@ -310,7 +310,7 @@ func (a *API) cancelSignup(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err, "signup not found")
 		return
 	}
-	if signup.UserID == nil || (*signup.UserID != user.ID && user.Role != "admin") {
+	if signup.UserID == nil || (*signup.UserID != user.ID && !store.CanAdminister(user.Role)) {
 		writeError(w, http.StatusForbidden, "forbidden", "you can only cancel your own signup")
 		return
 	}

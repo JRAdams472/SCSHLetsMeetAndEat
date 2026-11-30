@@ -25,7 +25,8 @@ export default async function AdminUsersPage() {
       <p>
         Everyone who has registered for the site. Disabling a member immediately signs them
         out and prevents them from signing back in — use it when an account should no longer
-        have access.
+        have access. Only the superuser can appoint or remove administrators, after verifying
+        the member&apos;s identity out of band.
       </p>
 
       {users.length === 0 ? (
@@ -49,6 +50,7 @@ export default async function AdminUsersPage() {
                   user={user}
                   csrfToken={session?.csrfToken ?? ""}
                   currentUserId={session?.user.id ?? -1}
+                  currentUserRole={session?.user.role ?? "member"}
                 />
               ))}
             </tbody>

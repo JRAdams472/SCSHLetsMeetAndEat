@@ -15,11 +15,16 @@ const member = {
   disabled: false,
 };
 
-function renderRow(user = member, currentUserId = 1) {
+function renderRow(user = member, currentUserId = 1, currentUserRole = "admin") {
   return render(
     <table>
       <tbody>
-        <UserRow user={user} csrfToken="csrf-test" currentUserId={currentUserId} />
+        <UserRow
+          user={user}
+          csrfToken="csrf-test"
+          currentUserId={currentUserId}
+          currentUserRole={currentUserRole}
+        />
       </tbody>
     </table>,
   );
@@ -106,5 +111,89 @@ describe("UserRow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disable this member" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, disable" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/did not go through/));
+  });
+});
+
+describe("UserRow role management", () => {
+  beforeEach(() => {
+    refreshMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it("hides appointment controls from ordinary admins", () => {
+    renderRow(member, 1, "admin");
+    expect(screen.queryByRole("button", { name: "Make administrator" })).toBeNull();
+  });
+
+  it("hides disable controls for privileged accounts when the viewer is an admin", () => {
+    renderRow({ ...member, role: "admin" }, 1, "admin");
+    expect(screen.queryByRole("button", { name: "Disable this member" })).toBeNull();
+  });
+
+  it("still lets admins disable ordinary members", () => {
+    renderRow(member, 1, "admin");
+    expect(screen.getByRole("button", { name: "Disable this member" })).toBeDefined();
+  });
+
+  it("offers promotion to superusers and requires attestation", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderRow(member, 1, "superuser");
+
+    fireEvent.click(screen.getByRole("button", { name: "Make administrator" }));
+    expect(screen.getByText(/how you verified their identity/i)).toBeDefined();
+
+    // The confirm button stays disabled until an attestation method is chosen.
+    const confirm = screen.getByRole("button", { name: "Yes, make them an administrator" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByLabelText(/In person/));
+    expect((confirm as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/admin/users/5/role",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ role: "admin", attestation_method: "in-person" }),
+      }),
+    );
+  });
+
+  it("can cancel a promotion", () => {
+    renderRow(member, 1, "superuser");
+    fireEvent.click(screen.getByRole("button", { name: "Make administrator" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(/how you verified their identity/i)).toBeNull();
+  });
+
+  it("offers demotion for administrators and confirms without attestation", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderRow({ ...member, role: "admin" }, 1, "superuser");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove administrator" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, remove administrator" }));
+
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/admin/users/5/role",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ role: "member" }),
+      }),
+    );
+  });
+
+  it("never offers appointment controls for other superusers", () => {
+    renderRow({ ...member, role: "superuser" }, 1, "superuser");
+    expect(screen.queryByRole("button", { name: "Make administrator" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove administrator" })).toBeNull();
+  });
+
+  it("shows the superuser badge", () => {
+    renderRow({ ...member, role: "superuser" }, 1, "superuser");
+    expect(screen.getByText("Superuser")).toBeDefined();
   });
 });

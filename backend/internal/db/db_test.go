@@ -64,8 +64,12 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("counting migrations: %v", err)
 	}
-	if count != 2 {
-		t.Errorf("schema_migrations count = %d, want 2 (no duplicate applications)", count)
+	names, err := migrationNames()
+	if err != nil {
+		t.Fatalf("listing migrations: %v", err)
+	}
+	if count != len(names) {
+		t.Errorf("schema_migrations count = %d, want %d (one per embedded migration, no duplicates)", count, len(names))
 	}
 }
 
@@ -279,4 +283,93 @@ func TestMigrationErrorBranches(t *testing.T) {
 			t.Error("expected duplicate migration version to return an error")
 		}
 	})
+}
+
+// TestSuperuserMigrationPreservesExistingData applies the pre-superuser
+// schema first, seeds an admin with dependent rows, then runs the remaining
+// migrations and checks that nothing was lost — the users-table rebuild in
+// 0003 must not cascade-delete dependent data.
+func TestSuperuserMigrationPreservesExistingData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer db.Close()
+
+	// Apply only the first two migrations manually, as an existing
+	// production database would have them.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    TEXT PRIMARY KEY,
+		applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)`); err != nil {
+		t.Fatalf("creating schema_migrations: %v", err)
+	}
+	for _, name := range []string{"migrations/0001_init.sql", "migrations/0002_phase2.sql"} {
+		body, err := migrationFS.ReadFile(name)
+		if err != nil {
+			t.Fatalf("reading %q: %v", name, err)
+		}
+		version := name[len("migrations/") : len(name)-len(".sql")]
+		if err := applyMigration(db, version, string(body)); err != nil {
+			t.Fatalf("applying %q: %v", name, err)
+		}
+	}
+
+	// Seed an admin account with a session and an event signup — dependent
+	// rows the rebuild must not lose.
+	if _, err := db.Exec(`INSERT INTO users (email, password_hash, display_name, role)
+		VALUES ('admin@example.com', 'hash', 'Admin', 'admin')`); err != nil {
+		t.Fatalf("seeding admin: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO sessions (id, user_id, expires_at)
+		VALUES ('tok', 1, '2099-01-01 00:00:00')`); err != nil {
+		t.Fatalf("seeding session: %v", err)
+	}
+
+	// Run the full migration path — this applies 0003.
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	var role, email string
+	if err := db.QueryRow("SELECT email, role FROM users WHERE id = 1").Scan(&email, &role); err != nil {
+		t.Fatalf("admin row missing after migration: %v", err)
+	}
+	if role != "admin" || email != "admin@example.com" {
+		t.Errorf("admin row corrupted: email=%q role=%q", email, role)
+	}
+
+	var sessions int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sessions WHERE user_id = 1").Scan(&sessions); err != nil {
+		t.Fatalf("reading sessions: %v", err)
+	}
+	if sessions != 1 {
+		t.Errorf("session count = %d, want 1 — dependent rows lost in rebuild", sessions)
+	}
+
+	// The new role must be accepted, and garbage roles still rejected.
+	if _, err := db.Exec(`INSERT INTO users (email, password_hash, display_name, role)
+		VALUES ('root@example.com', 'hash', 'Root', 'superuser')`); err != nil {
+		t.Errorf("superuser role rejected after migration: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO users (email, password_hash, display_name, role)
+		VALUES ('evil@example.com', 'hash', 'Evil', 'overlord')`); err == nil {
+		t.Error("invalid role accepted after migration — CHECK constraint missing")
+	}
+
+	for _, table := range []string{"identity_attestations", "role_audit_events"} {
+		if !tableExists(t, db, table) {
+			t.Errorf("table %q missing after migration", table)
+		}
+	}
+
+	// Foreign-key enforcement must be back on after migrations complete.
+	var fk int
+	if err := db.QueryRow("PRAGMA foreign_keys").Scan(&fk); err != nil {
+		t.Fatalf("reading foreign_keys pragma: %v", err)
+	}
+	if fk != 1 {
+		t.Error("foreign-key enforcement not re-enabled after migrations")
+	}
 }

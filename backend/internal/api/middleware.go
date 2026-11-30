@@ -43,13 +43,31 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request) (store.User, 
 	return user, session, true
 }
 
+// requireAdmin enforces administrative capability — shared by admins and
+// superusers. This is the only place the admin-capable role set is defined
+// for endpoints; use store.CanAdminister everywhere instead of comparing
+// against literal role strings.
 func (a *API) requireAdmin(w http.ResponseWriter, r *http.Request) (store.User, bool) {
 	user, _, ok := a.authenticate(w, r)
 	if !ok {
 		return store.User{}, false
 	}
-	if user.Role != "admin" {
+	if !store.CanAdminister(user.Role) {
 		writeError(w, http.StatusForbidden, "forbidden", "administrator access is required")
+		return store.User{}, false
+	}
+	return user, true
+}
+
+// requireSuperuser enforces the superuser role, which alone may appoint or
+// remove administrators and act on privileged accounts.
+func (a *API) requireSuperuser(w http.ResponseWriter, r *http.Request) (store.User, bool) {
+	user, _, ok := a.authenticate(w, r)
+	if !ok {
+		return store.User{}, false
+	}
+	if user.Role != "superuser" {
+		writeError(w, http.StatusForbidden, "forbidden", "superuser access is required")
 		return store.User{}, false
 	}
 	return user, true

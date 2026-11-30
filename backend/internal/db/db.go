@@ -28,9 +28,15 @@ func Open(path string) (*sql.DB, error) {
 
 	db.SetMaxOpenConns(1)
 
+	// Foreign-key enforcement is deliberately NOT enabled here: some
+	// migrations (notably the users-table rebuild that adds the superuser
+	// role) must drop and recreate a referenced table, which is only safe
+	// with enforcement off. Migrate re-enables enforcement when it finishes,
+	// so runtime behavior is unchanged for callers that migrate — which is
+	// every production path.
 	pragmas := []string{
 		"PRAGMA journal_mode = WAL",
-		"PRAGMA foreign_keys = ON",
+		"PRAGMA foreign_keys = OFF",
 		"PRAGMA busy_timeout = 5000",
 	}
 	for _, p := range pragmas {
@@ -77,6 +83,13 @@ func Migrate(db *sql.DB) error {
 		if err := applyMigration(db, version, string(body)); err != nil {
 			return err
 		}
+	}
+
+	// Migrations are complete: re-enable foreign-key enforcement for the
+	// life of the process. The pragma is a no-op inside a transaction, which
+	// is why it lives here rather than in the migration bodies.
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		return fmt.Errorf("re-enabling foreign keys after migrations: %w", err)
 	}
 
 	return nil

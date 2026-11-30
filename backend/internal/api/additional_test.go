@@ -92,7 +92,7 @@ func TestAdditionalAuthValidationBranches(t *testing.T) {
 func TestAdditionalEventValidationBranches(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin Person")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin Person")
 
 	long300 := strings.Repeat("x", 301)
 	long160 := strings.Repeat("x", 161)
@@ -138,7 +138,7 @@ func TestAdditionalEventValidationBranches(t *testing.T) {
 func TestAdditionalMissingResources(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin Person")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin Person")
 
 	for _, request := range []struct {
 		method string
@@ -161,7 +161,7 @@ func TestAdditionalMissingResources(t *testing.T) {
 func TestAdditionalContentAndEmailJobValidation(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin Person")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin Person")
 
 	response := admin.doJSON(http.MethodGet, "/api/v1/admin/content", nil, false)
 	requireStatus(t, response, http.StatusOK)
@@ -182,7 +182,7 @@ func TestAdditionalContentAndEmailJobValidation(t *testing.T) {
 func TestAdditionalSignupValidationAndUnavailableEvent(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin Person")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin Person")
 	member := h.client()
 	member.mustRegister("member@example.com", "Member Person")
 
@@ -217,7 +217,7 @@ func TestAdditionalSignupValidationAndUnavailableEvent(t *testing.T) {
 func TestAdminEmailStatusReportsDisabledWithCounts(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin Person")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin Person")
 
 	response := admin.doJSON(http.MethodGet, "/api/v1/admin/email-status", nil, false)
 	if response.Status != http.StatusOK {

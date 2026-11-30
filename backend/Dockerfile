@@ -18,6 +18,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w" \
     -o /out/server ./cmd/server
 
+# The offline superuser provisioner ships in the same image: operators run it
+# in a temporary container attached to the data volume while the site is
+# closed (see docs/operations.md). It never runs as part of normal serving.
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/provision-superuser ./cmd/provision-superuser
+
 # ---------- Runtime stage ----------
 FROM alpine:3.21
 
@@ -26,6 +34,7 @@ RUN adduser -D -H -u 10001 appuser \
     && chown appuser:appuser /data
 
 COPY --from=build /out/server /usr/local/bin/server
+COPY --from=build /out/provision-superuser /usr/local/bin/provision-superuser
 
 USER appuser
 

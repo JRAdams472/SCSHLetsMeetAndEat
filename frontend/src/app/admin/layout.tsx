@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import { fetchMe } from "@/lib/api";
+import { canAdminister } from "@/lib/roles";
 
 export const metadata: Metadata = {
   title: {
@@ -31,7 +32,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!session) {
     redirect("/signin?next=/admin");
   }
-  if (session.user.role !== "admin") {
+  if (!canAdminister(session.user.role)) {
     redirect("/");
   }
 

@@ -27,10 +27,6 @@ type Config struct {
 	// SessionSecret is the secret material reserved for signing login sessions.
 	// Production startup rejects missing or short values. Env: SESSION_SECRET.
 	SessionSecret string
-	// BootstrapAdminEmail optionally grants administrator role when that email
-	// registers. It is intended only for initial deployment setup.
-	// Env: BOOTSTRAP_ADMIN_EMAIL.
-	BootstrapAdminEmail string
 	// ShutdownTimeout bounds graceful shutdown of the HTTP server.
 	// Env: SHUTDOWN_TIMEOUT_SECONDS (default 10).
 	ShutdownTimeout time.Duration
@@ -87,7 +83,6 @@ func Load() Config {
 		Environment:            env,
 		EnableHSTS:             strings.EqualFold(env, "production"),
 		SessionSecret:          os.Getenv("SESSION_SECRET"),
-		BootstrapAdminEmail:    os.Getenv("BOOTSTRAP_ADMIN_EMAIL"),
 		ShutdownTimeout:        10 * time.Second,
 		RateLimitGlobalRPS:     20,
 		RateLimitGlobalBurst:   40,

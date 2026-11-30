@@ -41,6 +41,15 @@ func runWithSignals(stop <-chan os.Signal) error {
 		return errors.New("SESSION_SECRET must be at least 32 characters in production")
 	}
 
+	// The web bootstrap admin path was removed: registration can no longer
+	// grant any privileged role, so a leftover BOOTSTRAP_ADMIN_EMAIL would be
+	// a dangerous false promise — operators might believe they have an admin
+	// account when they do not, or worse, that the variable still confers
+	// privilege through some other path. Refuse to start while it is set.
+	if os.Getenv("BOOTSTRAP_ADMIN_EMAIL") != "" {
+		return errors.New("BOOTSTRAP_ADMIN_EMAIL is no longer supported and must be removed from the environment — use the offline provision-superuser command instead (see docs/operations.md)")
+	}
+
 	// Ensure the database directory exists for local development. When
 	// running in Docker the data directory is a mounted volume.
 	if dir := filepath.Dir(cfg.DatabasePath); dir != "." && dir != "" {

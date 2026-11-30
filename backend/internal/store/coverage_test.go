@@ -892,7 +892,10 @@ func TestCoverageSmallHelpers(t *testing.T) {
 		t.Error("sqliteBool mapping incorrect")
 	}
 
-	if !validUserRole("member") || validUserRole("superuser") {
-		t.Error("validUserRole mismatch")
+	if !validUserRole("member") || !validUserRole("admin") || !validUserRole("superuser") {
+		t.Error("validUserRole mismatch: member, admin and superuser must all be valid")
+	}
+	if validUserRole("overlord") || validUserRole("") {
+		t.Error("validUserRole mismatch: unknown roles must be rejected")
 	}
 }

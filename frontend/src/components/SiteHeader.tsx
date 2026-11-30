@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { fetchMe } from "@/lib/api";
+import { canAdminister } from "@/lib/roles";
 import SignOutButton from "@/components/SignOutButton";
 
 /**
@@ -58,7 +59,7 @@ export default async function SiteHeader({ currentPath = "/" }: { currentPath?: 
                 </Link>
               </li>
             ))}
-            {session?.user.role === "admin" ? (
+            {session && canAdminister(session.user.role) ? (
               <li>
                 <Link href="/admin" aria-current={currentPath === "/admin" ? "page" : undefined}>
                   Admin

@@ -7,7 +7,7 @@ import (
 
 func TestLoadDefaults(t *testing.T) {
 	// Ensure a clean environment for the defaults test.
-	for _, key := range []string{"PORT", "DATABASE_PATH", "ENVIRONMENT", "ENABLE_HSTS", "SHUTDOWN_TIMEOUT_SECONDS", "SESSION_SECRET", "BOOTSTRAP_ADMIN_EMAIL", "RATE_LIMIT_GLOBAL_RPS", "RATE_LIMIT_GLOBAL_BURST", "RATE_LIMIT_AUTH_RPS", "RATE_LIMIT_AUTH_BURST", "RATE_LIMIT_MUTATION_RPS", "RATE_LIMIT_MUTATION_BURST"} {
+	for _, key := range []string{"PORT", "DATABASE_PATH", "ENVIRONMENT", "ENABLE_HSTS", "SHUTDOWN_TIMEOUT_SECONDS", "SESSION_SECRET", "RATE_LIMIT_GLOBAL_RPS", "RATE_LIMIT_GLOBAL_BURST", "RATE_LIMIT_AUTH_RPS", "RATE_LIMIT_AUTH_BURST", "RATE_LIMIT_MUTATION_RPS", "RATE_LIMIT_MUTATION_BURST"} {
 		t.Setenv(key, "")
 	}
 
@@ -48,7 +48,6 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("ENVIRONMENT", "production")
 	t.Setenv("SHUTDOWN_TIMEOUT_SECONDS", "30")
 	t.Setenv("SESSION_SECRET", "test-secret")
-	t.Setenv("BOOTSTRAP_ADMIN_EMAIL", "admin@example.com")
 
 	cfg := Load()
 
@@ -69,9 +68,6 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.SessionSecret != "test-secret" {
 		t.Errorf("SessionSecret = %q, want %q", cfg.SessionSecret, "test-secret")
-	}
-	if cfg.BootstrapAdminEmail != "admin@example.com" {
-		t.Errorf("BootstrapAdminEmail = %q, want admin@example.com", cfg.BootstrapAdminEmail)
 	}
 	if cfg.ShutdownTimeout != 30*time.Second {
 		t.Errorf("ShutdownTimeout = %v, want 30s", cfg.ShutdownTimeout)

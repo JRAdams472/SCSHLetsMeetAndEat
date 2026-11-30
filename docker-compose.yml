@@ -9,6 +9,9 @@ services:
       - PORT=8080
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET in .env (see .env.example)}
+      # Passed through only so the server can REFUSE TO START with a clear
+      # error if this retired variable is still set — it never grants any
+      # privilege. Remove it from .env.
       - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL:-}
       - RATE_LIMIT_GLOBAL_RPS=${RATE_LIMIT_GLOBAL_RPS:-20}
       - RATE_LIMIT_GLOBAL_BURST=${RATE_LIMIT_GLOBAL_BURST:-40}

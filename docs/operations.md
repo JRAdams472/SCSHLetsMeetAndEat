@@ -17,7 +17,6 @@ All variables are documented in `.env.example`. Copy it to `.env` (never commit
 | `MAILPIT_SMTP_PORT`  | `1025`                       | Host port for Mailpit's SMTP listener (manual testing only).   |
 | `DATABASE_PATH`      | `/data/meetandeat.db`        | SQLite file path **inside** the backend container.             |
 | `SESSION_SECRET`     | _(placeholder — must set)_   | Reserved for signing login sessions. Must be a long random string; production startup rejects missing values under 32 characters.     |
-| `BOOTSTRAP_ADMIN_EMAIL` | empty | Initial setup only: registration with this exact email receives the admin role. Remove after creating the admin. |
 | `RATE_LIMIT_GLOBAL_RPS` / `RATE_LIMIT_GLOBAL_BURST` | `20` / `40` | Per-client-IP token bucket applied to every request. |
 | `RATE_LIMIT_AUTH_RPS` / `RATE_LIMIT_AUTH_BURST` | `0.1` / `5` | Strictest bucket, applied to `/api/v1/auth/*` to slow password guessing. One try per 10 seconds sustained. |
 | `RATE_LIMIT_MUTATION_RPS` / `RATE_LIMIT_MUTATION_BURST` | `1` / `10` | Bucket for non-auth API mutations (event edits, signups, content). |
@@ -87,6 +86,65 @@ docker compose start backend
 
 Restore is the reverse: stop the backend, copy the backup file into the volume
 as `meetandeat.db`, restart.
+
+## Superuser provisioning and administrator appointments
+
+There is no web path to any privileged role. Registration always creates an
+ordinary member, and the application **refuses to start** if the retired
+`BOOTSTRAP_ADMIN_EMAIL` variable is still present in the environment.
+
+### Roles
+
+| Role | What they can do |
+| ---- | ---------------- |
+| `member` | Sign in, browse and sign up for events. |
+| `admin` | Everything a member can do, plus manage events, pages, and members (enable/disable ordinary members). |
+| `superuser` | Everything an admin can do, plus appoint and remove administrators. The only role that can disable an administrator account. |
+
+### Provisioning the first superuser (one-time, offline)
+
+Run this while the public site is closed — during initial deployment, before
+opening registration. The command writes directly to the target deployment's
+database volume; never copy a development database into production instead.
+
+```bash
+# Build the provisioner (on the deployment host or in the backend image context)
+cd backend && go build -o provision-superuser ./cmd/provision-superuser
+
+# Run it against the deployment's persistent database file.
+# The password is entered at a hidden prompt — never as a flag or in the
+# environment, so it cannot end up in shell history or .env files.
+./provision-superuser   -db /path/to/sqlite-volume/meetandeat.db   -email you@example.org   -name "Your Name"
+```
+
+Inside Docker, run it in a temporary container attached to the data volume
+while the backend is stopped:
+
+```bash
+docker compose stop backend frontend caddy 2>/dev/null
+docker run --rm -it   -v scshletsmeetandeat_sqlite-data:/data   --entrypoint provision-superuser   meetandeat-backend   -db /data/meetandeat.db -email you@example.org -name "Your Name"
+```
+
+The command is one-shot: it refuses to run when a superuser already exists or
+the email address is already registered. Afterwards:
+
+1. Sign in as the superuser and appoint administrators from **Members**
+   administration. Each appointment requires recording how the member's
+   identity was verified out of band (in person, phone, or video call).
+2. Store the superuser password in the club's credential safe. It is not
+   recoverable from the database — only replaceable by direct database
+   surgery while the site is offline.
+
+### Rules enforced by the application
+
+- Only the superuser can promote a member to administrator or demote one,
+  and every change is written to an append-only audit log with the
+  attestation method.
+- Promoting or demoting immediately revokes all of the affected account's
+  sessions on every device.
+- The last active superuser can never be demoted or disabled — the site can
+  never be left without a way to appoint administrators.
+- Ordinary admins cannot disable or re-enable administrator accounts.
 
 ## Security baseline
 
