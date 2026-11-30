@@ -210,9 +210,9 @@ describe("UserRow role management", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete permanently" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [path, init] = fetchMock.mock.calls[0];
-    expect(path).toBe("/api/v1/admin/users/5");
-    expect((init as RequestInit).method).toBe("DELETE");
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/admin/users/5");
+    expect(call[1].method).toBe("DELETE");
   });
 
   it("does not offer deletion for a superuser account", () => {
