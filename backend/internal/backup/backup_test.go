@@ -192,3 +192,46 @@ func TestCreateMissingUploadsDirTolerated(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCreateFailsOnClosedDatabase(t *testing.T) {
+	db, dir := setupDB(t)
+	db.Close()
+	_, err := Create(context.Background(), db, filepath.Join(dir, "uploads"), filepath.Join(dir, "backups"), testPassphrase)
+	if err == nil {
+		t.Error("create with closed database succeeded")
+	}
+}
+
+func TestCreateFailsWhenOutputNotWritable(t *testing.T) {
+	db, dir := setupDB(t)
+	defer db.Close()
+	blocker := filepath.Join(dir, "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Create(context.Background(), db, filepath.Join(dir, "uploads"), filepath.Join(blocker, "backups"), testPassphrase)
+	if err == nil {
+		t.Error("create into unwritable location succeeded")
+	}
+}
+
+func TestPruneKeepsEverythingWithinLimit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "backup-20240101-000000.tar.gz.age"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := Prune(dir, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 0 {
+		t.Errorf("deleted %d, want 0", deleted)
+	}
+}
+
+func TestPruneEmptyDirectory(t *testing.T) {
+	deleted, err := Prune(t.TempDir(), 7)
+	if err != nil || deleted != 0 {
+		t.Errorf("empty prune: deleted=%d err=%v", deleted, err)
+	}
+}
