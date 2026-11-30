@@ -58,7 +58,7 @@ func uploadImage(t *testing.T, c *testClient, filename string, data []byte) apiR
 func TestAdminUploadImageAndServe(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Site Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Site Admin")
 
 	resp := uploadImage(t, admin, "banner.png", tinyPNG)
 	requireStatus(t, resp, http.StatusCreated)
@@ -95,7 +95,7 @@ func TestAdminUploadImageAndServe(t *testing.T) {
 func TestUploadRejectsNonImage(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Site Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Site Admin")
 
 	resp := uploadImage(t, admin, "notes.txt", []byte("hello, not an image"))
 	requireStatus(t, resp, http.StatusBadRequest)
@@ -134,7 +134,7 @@ func TestServeUploadRejectsTraversalAndMissing(t *testing.T) {
 func TestMarkdownPreviewRendersSanitized(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Site Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Site Admin")
 
 	resp := admin.doJSON(http.MethodPost, "/api/v1/admin/markdown-preview", map[string]string{
 		"markdown": "# Hello\n\nSome **bold** text with a [link](https://example.com).\n\n<script>alert(1)</script>",
@@ -170,7 +170,7 @@ func TestMarkdownPreviewRequiresAdmin(t *testing.T) {
 func TestRosterIncludesMemberDetails(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Site Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Site Admin")
 	event := admin.mustCreateEvent(map[string]any{
 		"title":          "Roster Dinner",
 		"event_date":     "2027-03-15",

@@ -16,28 +16,26 @@ const sessionCookieName = "meetandeat_session"
 
 // API contains the HTTP handlers and dependencies for the application API.
 type API struct {
-	store               *store.Store
-	secureCookies       bool
-	bootstrapAdminEmail string
-	uploadsDir          string
-	emailEnabled        bool
-	sessionTTL          time.Duration
-	now                 func() time.Time
+	store         *store.Store
+	secureCookies bool
+	uploadsDir    string
+	emailEnabled  bool
+	sessionTTL    time.Duration
+	now           func() time.Time
 }
 
 // New creates an API instance.
-func New(st *store.Store, secureCookies bool, bootstrapAdminEmail string, uploadsDir ...string) *API {
+func New(st *store.Store, secureCookies bool, uploadsDir ...string) *API {
 	dir := ""
 	if len(uploadsDir) > 0 {
 		dir = uploadsDir[0]
 	}
 	return &API{
-		store:               st,
-		secureCookies:       secureCookies,
-		bootstrapAdminEmail: bootstrapAdminEmail,
-		uploadsDir:          dir,
-		sessionTTL:          14 * 24 * time.Hour,
-		now:                 time.Now,
+		store:         st,
+		secureCookies: secureCookies,
+		uploadsDir:    dir,
+		sessionTTL:    14 * 24 * time.Hour,
+		now:           time.Now,
 	}
 }
 
@@ -66,6 +64,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/v1/admin/users", a.adminListUsers)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", a.adminUpdateUser)
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/role", a.adminChangeUserRole)
 	mux.HandleFunc("GET /api/v1/admin/events", a.adminListEvents)
 	mux.HandleFunc("POST /api/v1/admin/events", a.adminCreateEvent)
 	mux.HandleFunc("GET /api/v1/admin/events/{id}", a.adminGetEvent)

@@ -41,7 +41,7 @@ func buildHandler(cfg config.Config, database *sql.DB) http.Handler {
 	mux.Handle("GET /api/v1/health", healthHandler)
 
 	if database != nil {
-		api.New(store.New(database), cfg.IsProduction(), cfg.BootstrapAdminEmail, cfg.UploadsDir).WithEmailEnabled(cfg.EmailEnabled).RegisterRoutes(mux)
+		api.New(store.New(database), cfg.IsProduction(), cfg.UploadsDir).WithEmailEnabled(cfg.EmailEnabled).RegisterRoutes(mux)
 	}
 
 	resolveClientIP := middleware.ResolveClientIP(middleware.TrustedProxies(cfg.TrustedProxies))

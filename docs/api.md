@@ -31,9 +31,10 @@ Register/login body:
 }
 ```
 
-Login omits `display_name`. Passwords must be 10 to 72 bytes. If
-`BOOTSTRAP_ADMIN_EMAIL` is configured and exactly matches the registered email,
-that account receives the `admin` role. Remove the setting after initial setup.
+Login omits `display_name`. Passwords must be 10 to 72 bytes. Registration
+always creates an ordinary member — there is no way to gain a privileged role
+through any public endpoint. Administrators are appointed by the superuser;
+the first superuser is provisioned offline (see `docs/operations.md`).
 
 ## Public events
 
@@ -109,6 +110,7 @@ Event responses include `signup_count`, `spots_remaining`, and
 | --- | --- | --- |
 | GET | `/api/v1/admin/users` | List users |
 | PATCH | `/api/v1/admin/users/{id}` | Disable or enable a user |
+| POST | `/api/v1/admin/users/{id}/role` | superuser | Appoint (`role=admin`, requires `attestation_method`) or remove (`role=member`) administrators. Revokes all sessions of the affected account. |
 
 Update body:
 

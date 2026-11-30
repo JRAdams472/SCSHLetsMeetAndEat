@@ -47,9 +47,7 @@ running on your machine.
    cp .env.example .env
    ```
    Open `.env` and replace `SESSION_SECRET` with any long random string.
-   (On a machine with openssl: `openssl rand -base64 48`.) For first-time
-   setup, optionally set `BOOTSTRAP_ADMIN_EMAIL` to the email address that
-   should become the first administrator, then remove it after registering.
+   (On a machine with openssl: `openssl rand -base64 48`.)
 
 2. Build and start everything:
    ```bash

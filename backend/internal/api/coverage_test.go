@@ -72,7 +72,7 @@ func coverageEventInput(mutate func(map[string]any)) map[string]any {
 func TestCoverageMalformedJSONBodies(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	adminAuth := admin.mustRegister(bootstrapAdminEmail, "Admin")
+	adminAuth := admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	event := admin.mustCreateEvent(validEventInput("Malformed JSON Event", 4, nil))
 
 	cases := []struct {
@@ -157,7 +157,7 @@ func TestCoverageRegistrationLoginAndCSRFValidation(t *testing.T) {
 func TestCoverageRejectsInvalidPathIDs(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	cases := []struct {
 		name   string
@@ -223,7 +223,7 @@ func TestCoverageAdminRoutesRejectMembersBeforeOtherValidation(t *testing.T) {
 func TestCoverageEventFieldValidation(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	cases := []struct {
 		name        string
@@ -338,7 +338,7 @@ func TestCoverageEventFieldValidation(t *testing.T) {
 func TestCoverageNonexistentResources(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	const missingID = 987654
 
 	cases := []struct {
@@ -369,7 +369,7 @@ func TestCoverageNonexistentResources(t *testing.T) {
 func TestCoverageAdminContentAndEmailJobValidation(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	adminAuth := admin.mustRegister(bootstrapAdminEmail, "Admin")
+	adminAuth := admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 
 	missingDisabled := admin.doJSON(http.MethodPatch, adminUserPath(adminAuth.User.ID), map[string]any{}, true)
 	requireAPIErrorMessage(t, missingDisabled, http.StatusBadRequest, "invalid_user_update", "disabled must be provided")
@@ -412,7 +412,7 @@ func TestCoverageAdminContentAndEmailJobValidation(t *testing.T) {
 func TestCoverageAdminListSignups(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	event := admin.mustCreateEvent(validEventInput("Signup List Event", 4, nil))
 	signup := mustSignup(t, admin, event.ID, 1)
 
@@ -440,7 +440,7 @@ func TestCoverageAdminListSignups(t *testing.T) {
 func TestCoverageSignupValidationAndSpotsFloor(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	event := admin.mustCreateEvent(validEventInput("Capacity Floor Event", 4, nil))
 
 	invalidJSON := admin.doRawJSON(http.MethodPost, signupPath(event.ID), `{"party_size"`, true)
@@ -470,7 +470,7 @@ func TestCoverageSignupValidationAndSpotsFloor(t *testing.T) {
 func TestCoverageDraftAndScheduledRemainHidden(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()
-	admin.mustRegister(bootstrapAdminEmail, "Admin")
+	admin.mustRegisterAdmin(bootstrapAdminEmail, "Admin")
 	public := h.client()
 
 	future := futureTime()
@@ -537,7 +537,7 @@ func newCoverageDirectHarness(t *testing.T) *coverageDirectHarness {
 	}
 	t.Cleanup(func() { database.Close() })
 
-	app := api.New(store.New(database), false, bootstrapAdminEmail)
+	app := api.New(store.New(database), false)
 	mux := http.NewServeMux()
 	app.RegisterRoutes(mux)
 	return &coverageDirectHarness{t: t, database: database, mux: mux}

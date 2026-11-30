@@ -2,12 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ATTESTATION_METHODS, canAdminister, isSuperuser, roleLabel } from "@/lib/roles";
 
 /**
- * One member row with its enable/disable control. Disabling is a serious
- * action, so it asks once in plain language before doing anything, and the
- * consequence — the member is immediately signed out and cannot sign back
- * in — is stated in the confirmation itself.
+ * One member row with its enable/disable control and — for superusers —
+ * the administrator appointment controls. Both are serious actions:
+ * disabling asks once in plain language, and promoting a member to
+ * administrator requires the superuser to record how they verified the
+ * member's identity out of band, because an administrator can see every
+ * member's details and change the site.
  */
 
 export interface UserRowProps {
@@ -19,44 +22,88 @@ export interface UserRowProps {
     disabled: boolean;
   };
   csrfToken: string;
-  /** The signed-in admin's own id, so they cannot disable themselves. */
+  /** The signed-in viewer's own id, so they cannot act on themselves. */
   currentUserId: number;
+  /** The signed-in viewer's role — only superusers see appointment controls. */
+  currentUserRole: string;
 }
 
-type RowState = "idle" | "confirming" | "busy" | "error";
+type RowState = "idle" | "confirming-disable" | "confirming-promote" | "confirming-demote";
 
-export default function UserRow({ user, csrfToken, currentUserId }: UserRowProps) {
+export default function UserRow({ user, csrfToken, currentUserId, currentUserRole }: UserRowProps) {
   const router = useRouter();
   const [state, setState] = useState<RowState>("idle");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attestation, setAttestation] = useState("");
   const isSelf = user.id === currentUserId;
+  const viewerIsSuperuser = isSuperuser(currentUserRole);
+  const targetIsPrivileged = canAdminister(user.role);
+  const badge = roleLabel(user.role);
 
-  async function setDisabled(disabled: boolean) {
-    setState("busy");
+  // Only superusers may enable/disable privileged accounts; admins manage
+  // ordinary members only. This mirrors the backend rule.
+  const canToggleDisabled = !isSelf && (!targetIsPrivileged || viewerIsSuperuser);
+  // Appointment controls are exclusively the superuser's, and never apply
+  // to other superusers (their role can only change offline).
+  const canAppoint = viewerIsSuperuser && !isSelf && !isSuperuser(user.role);
+
+  async function callApi(path: string, method: string, body: unknown): Promise<boolean> {
     try {
-      const response = await fetch(`/api/v1/admin/users/${user.id}`, {
-        method: "PATCH",
+      const response = await fetch(path, {
+        method,
         headers: {
           "Content-Type": "application/json",
           "X-CSRF-Token": csrfToken,
         },
-        body: JSON.stringify({ disabled }),
+        body: JSON.stringify(body),
       });
-      if (!response.ok) {
-        setState("error");
-        return;
-      }
-      setState("idle");
-      router.refresh();
+      return response.ok;
     } catch {
-      setState("error");
+      return false;
     }
+  }
+
+  async function run(action: () => Promise<boolean>) {
+    setBusy(true);
+    setFailed(false);
+    const ok = await action();
+    setBusy(false);
+    if (!ok) {
+      setFailed(true);
+      return;
+    }
+    setState("idle");
+    setAttestation("");
+    router.refresh();
+  }
+
+  function setDisabled(disabled: boolean) {
+    return run(() =>
+      callApi(`/api/v1/admin/users/${user.id}`, "PATCH", { disabled }),
+    );
+  }
+
+  function promote() {
+    return run(() =>
+      callApi(`/api/v1/admin/users/${user.id}/role`, "POST", {
+        role: "admin",
+        attestation_method: attestation,
+      }),
+    );
+  }
+
+  function demote() {
+    return run(() =>
+      callApi(`/api/v1/admin/users/${user.id}/role`, "POST", { role: "member" }),
+    );
   }
 
   return (
     <tr className={user.disabled ? "user-row-disabled" : undefined}>
       <td>
         <strong>{user.display_name}</strong>
-        {user.role === "admin" ? <span className="user-role-badge">Administrator</span> : null}
+        {badge ? <span className="user-role-badge">{badge}</span> : null}
         <br />
         <a href={`mailto:${user.email}`} className="roster-email">
           {user.email}
@@ -70,30 +117,68 @@ export default function UserRow({ user, csrfToken, currentUserId }: UserRowProps
         )}
       </td>
       <td className="user-row-actions">
-        {isSelf ? (
-          <span className="form-help">This is your own account</span>
-        ) : user.disabled ? (
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={state === "busy"}
-            onClick={() => void setDisabled(false)}
-          >
-            {state === "busy" ? "Working…" : "Re-enable this member"}
-          </button>
-        ) : state === "confirming" || state === "busy" ? (
+        {isSelf ? <span className="form-help">This is your own account</span> : null}
+
+        {state === "confirming-promote" ? (
+          <div className="disable-confirm role-confirm">
+            <p className="disable-confirm-text">
+              Make {user.display_name} an administrator? They will be able to manage events,
+              pages, and members. First record how you verified their identity — this is
+              written to the audit log.
+            </p>
+            <fieldset className="attestation-fieldset">
+              <legend>How did you verify their identity?</legend>
+              {ATTESTATION_METHODS.map((method) => (
+                <label key={method.value} className="attestation-option">
+                  <input
+                    type="radio"
+                    name={`attestation-${user.id}`}
+                    value={method.value}
+                    checked={attestation === method.value}
+                    onChange={() => setAttestation(method.value)}
+                    disabled={busy}
+                  />
+                  <span>
+                    <strong>{method.label}</strong> — {method.help}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <button
+              type="button"
+              className="button button-danger"
+              disabled={busy || attestation === ""}
+              onClick={() => void promote()}
+            >
+              {busy ? "Working…" : "Yes, make them an administrator"}
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={busy}
+              onClick={() => {
+                setState("idle");
+                setAttestation("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : null}
+
+        {state === "confirming-demote" ? (
           <span className="disable-confirm">
             <span className="disable-confirm-text">
-              Disable {user.display_name}? They are signed out immediately and cannot sign back
-              in.
+              Remove {user.display_name} as an administrator? They become an ordinary member
+              and are signed out everywhere.
             </span>
             <button
               type="button"
               className="button button-danger"
-              disabled={state === "busy"}
-              onClick={() => void setDisabled(true)}
+              disabled={busy}
+              onClick={() => void demote()}
             >
-              {state === "busy" ? "Working…" : "Yes, disable"}
+              Yes, remove administrator
             </button>
             <button
               type="button"
@@ -103,16 +188,76 @@ export default function UserRow({ user, csrfToken, currentUserId }: UserRowProps
               Cancel
             </button>
           </span>
-        ) : (
-          <button
-            type="button"
-            className="button button-danger"
-            onClick={() => setState("confirming")}
-          >
-            Disable this member
-          </button>
-        )}
-        {state === "error" ? (
+        ) : null}
+
+        {state === "confirming-disable" ? (
+          <span className="disable-confirm">
+            <span className="disable-confirm-text">
+              Disable {user.display_name}? They are signed out immediately and cannot sign back
+              in.
+            </span>
+            <button
+              type="button"
+              className="button button-danger"
+              disabled={busy}
+              onClick={() => void setDisabled(true)}
+            >
+              Yes, disable
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setState("idle")}
+            >
+              Cancel
+            </button>
+          </span>
+        ) : null}
+
+        {state === "idle" ? (
+          <span className="user-action-buttons">
+            {canAppoint && user.role === "member" && !user.disabled ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setState("confirming-promote")}
+              >
+                Make administrator
+              </button>
+            ) : null}
+            {canAppoint && user.role === "admin" ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setState("confirming-demote")}
+              >
+                Remove administrator
+              </button>
+            ) : null}
+            {canToggleDisabled ? (
+              user.disabled ? (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy}
+                  onClick={() => void setDisabled(false)}
+                >
+                  Re-enable this member
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-danger"
+                  onClick={() => setState("confirming-disable")}
+                >
+                  Disable this member
+                </button>
+              )
+            ) : null}
+          </span>
+        ) : null}
+
+        {failed ? (
           <p className="form-error" role="alert">
             That did not go through. Please try again.
           </p>

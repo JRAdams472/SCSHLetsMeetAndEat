@@ -32,7 +32,7 @@ func (s *Store) CreateUser(ctx context.Context, email, passwordHash, displayName
 		return User{}, errors.New("display name is required")
 	}
 	if !validUserRole(role) {
-		return User{}, errors.New("role must be member, host, or admin")
+		return User{}, errors.New("role must be member, host, admin, or superuser")
 	}
 
 	result, err := s.db.ExecContext(ctx, `INSERT INTO users
@@ -196,11 +196,145 @@ func normalizeEmail(email string) string {
 
 func validUserRole(role string) bool {
 	switch role {
-	case "member", "host", "admin":
+	case "member", "host", "admin", "superuser":
 		return true
 	default:
 		return false
 	}
+}
+
+// RoleRank orders roles by privilege for audit classification. It is not an
+// authorization mechanism — use CanAdminister / role equality checks instead.
+func RoleRank(role string) int {
+	switch role {
+	case "superuser":
+		return 3
+	case "admin":
+		return 2
+	case "host":
+		return 1
+	default:
+		return 0
+	}
+}
+
+// CanAdminister reports whether a role may use the administration interface.
+// This is the single backend definition of administrative capability; no
+// endpoint should compare against the literal role strings.
+func CanAdminister(role string) bool {
+	return role == "admin" || role == "superuser"
+}
+
+// ErrLastSuperuser is returned when a change would remove the final active
+// superuser, which would leave the site with no way to appoint admins.
+var ErrLastSuperuser = errors.New("cannot remove the last active superuser")
+
+// CountActiveSuperusers returns how many enabled accounts hold the superuser role.
+func (s *Store) CountActiveSuperusers(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM users WHERE role = 'superuser' AND disabled = 0").Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("counting active superusers: %w", err)
+	}
+	return count, nil
+}
+
+// ChangeUserRole sets a user's role inside an immediate transaction so the
+// last-active-superuser rule cannot be bypassed by concurrent changes. The
+// caller is responsible for authorization and validation of which roles may
+// be assigned; this method enforces only role validity and the
+// last-superuser floor. It returns the updated user.
+func (s *Store) ChangeUserRole(ctx context.Context, id int64, role string) (User, error) {
+	if !validUserRole(role) {
+		return User{}, errors.New("invalid role")
+	}
+
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return User{}, fmt.Errorf("opening role-change connection: %w", err)
+	}
+	defer conn.Close()
+
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		}
+	}()
+
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return User{}, fmt.Errorf("beginning role-change transaction: %w", err)
+	}
+
+	var currentRole string
+	var disabled int64
+	err = conn.QueryRowContext(ctx, "SELECT role, disabled FROM users WHERE id = ?", id).Scan(&currentRole, &disabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("reading user for role change: %w", err)
+	}
+
+	if currentRole == "superuser" && role != "superuser" && disabled == 0 {
+		var supers int
+		if err := conn.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM users WHERE role = 'superuser' AND disabled = 0").Scan(&supers); err != nil {
+			return User{}, fmt.Errorf("counting superusers for role change: %w", err)
+		}
+		if supers <= 1 {
+			return User{}, ErrLastSuperuser
+		}
+	}
+
+	result, err := conn.ExecContext(ctx,
+		"UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", role, id)
+	if err != nil {
+		return User{}, fmt.Errorf("updating user role: %w", err)
+	}
+	if affected, err := result.RowsAffected(); err != nil || affected == 0 {
+		return User{}, ErrNotFound
+	}
+
+	// Re-read the updated row on this same connection: the pool is limited
+	// to a single connection, so calling back into the pool here would
+	// deadlock waiting for the connection this transaction still holds.
+	user, err := scanUser(conn.QueryRowContext(ctx, `SELECT id, email, password_hash, display_name, role, disabled,
+		email_verified_at, created_at, updated_at
+		FROM users WHERE id = ?`, id))
+	if err != nil {
+		return User{}, fmt.Errorf("reading updated user: %w", err)
+	}
+
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return User{}, fmt.Errorf("committing role change: %w", err)
+	}
+	committed = true
+
+	return user, nil
+}
+
+// DisableUser atomically applies the disabled flag with last-superuser
+// protection: an active superuser cannot be disabled when they are the only
+// one left. Returns the updated user.
+func (s *Store) DisableUser(ctx context.Context, id int64, disabled bool) (User, error) {
+	if disabled {
+		user, err := s.UserByID(ctx, id)
+		if err != nil {
+			return User{}, err
+		}
+		if user.Role == "superuser" {
+			supers, err := s.CountActiveSuperusers(ctx)
+			if err != nil {
+				return User{}, err
+			}
+			if supers <= 1 {
+				return User{}, ErrLastSuperuser
+			}
+		}
+	}
+	return s.SetUserDisabled(ctx, id, disabled)
 }
 
 func isUniqueEmailViolation(err error) bool {
