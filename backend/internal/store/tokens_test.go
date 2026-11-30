@@ -171,3 +171,30 @@ func TestPasskeyCredentialCRUD(t *testing.T) {
 		t.Fatalf("count after delete = %d", count)
 	}
 }
+
+func TestSessionMFAFlagRoundTrip(t *testing.T) {
+	st := openTokenTestStore(t)
+	ctx := context.Background()
+	user := mustCreateUser(t, st, "mfaflag@example.com", "member")
+
+	session := Session{
+		ID:        "sess-mfa-1",
+		UserID:    user.ID,
+		CSRFToken: "csrf",
+		ExpiresAt: time.Now().Add(time.Hour).UTC(),
+	}
+	if err := st.CreateSession(ctx, session); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	loaded, err := st.SessionByID(ctx, "sess-mfa-1")
+	if err != nil || loaded.MFAVerified {
+		t.Fatalf("fresh session mfa = %v err %v, want false", loaded.MFAVerified, err)
+	}
+	if err := st.SetSessionMFAVerified(ctx, "sess-mfa-1"); err != nil {
+		t.Fatalf("set mfa: %v", err)
+	}
+	loaded, err = st.SessionByID(ctx, "sess-mfa-1")
+	if err != nil || !loaded.MFAVerified {
+		t.Fatalf("elevated session mfa = %v err %v, want true", loaded.MFAVerified, err)
+	}
+}
