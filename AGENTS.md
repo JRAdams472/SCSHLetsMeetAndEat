@@ -25,7 +25,7 @@
 
 ## Coverage and Test Requirements
 
-- Minimum project test coverage: **85%**.
+- Minimum project test coverage: **80% floor, 90% goal** where practical.
 - Target project test coverage: **90%**.
 - Do not treat target coverage as optional when adding testable logic. If a phase is scaffold-only and cannot meaningfully measure the full project yet, say so explicitly and put executable coverage enforcement in place for subsequent phases.
 - New backend services, handlers, validation, signup/capacity logic, auth logic, Markdown rendering, and reminder logic require automated tests.

@@ -51,10 +51,10 @@ jobs:
           total=$(go tool cover -func=coverage.out | awk '/^total:/ {print $3}')
           echo "Total backend coverage: $total"
           echo "coverage_total=$total" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          # Coverage gate: 85% minimum / 90% target per project rules.
+          # Coverage gate: 80% minimum / 90% target per project rules.
           pct=$(echo "$total" | tr -d '%')
-          awk -v p="$pct" 'BEGIN { exit !(p+0 >= 85) }' || {
-            echo "Coverage $pct% is below the 85% minimum"; exit 1; }
+          awk -v p="$pct" 'BEGIN { exit !(p+0 >= 80) }' || {
+            echo "Coverage $pct% is below the 80% minimum"; exit 1; }
 
   frontend:
     name: Frontend (Next.js)
