@@ -143,7 +143,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	t.Cleanup(func() { database.Close() })
 
-	app := api.New(store.New(database), false, bootstrapAdminEmail)
+	app := api.New(store.New(database), false, bootstrapAdminEmail, filepath.Join(t.TempDir(), "uploads"))
 	mux := http.NewServeMux()
 	app.RegisterRoutes(mux)
 	server := httptest.NewServer(mux)

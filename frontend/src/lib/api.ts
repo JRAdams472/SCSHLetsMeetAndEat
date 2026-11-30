@@ -176,3 +176,115 @@ export async function fetchMySignups(cookieHeader?: string): Promise<ApiSignup[]
     return [];
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Admin server-side fetchers. These run inside server components and  */
+/* forward the session cookie exactly like the member helpers above.   */
+/* ------------------------------------------------------------------ */
+
+export interface AdminRosterEntry extends ApiSignup {
+  member_name?: string;
+  member_email?: string;
+  guest_name?: string;
+  created_at?: string;
+}
+
+/** Every event including drafts and future-scheduled ones (admin only). */
+export async function fetchAdminEvents(cookieHeader?: string): Promise<ApiEvent[]> {
+  if (!cookieHeader) {
+    return [];
+  }
+  try {
+    const response = await apiFetch("/api/v1/admin/events", cookieHeader);
+    if (!response.ok) {
+      return [];
+    }
+    const body = (await response.json()) as { events?: ApiEvent[] };
+    return body.events ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** One event by id including drafts (admin only). */
+export async function fetchAdminEvent(id: string, cookieHeader?: string): Promise<ApiEvent | null> {
+  if (!cookieHeader) {
+    return null;
+  }
+  try {
+    const response = await apiFetch(`/api/v1/admin/events/${encodeURIComponent(id)}`, cookieHeader);
+    if (!response.ok) {
+      return null;
+    }
+    const body = (await response.json()) as { event?: ApiEvent };
+    return body.event ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The signup roster for one event with member names and emails (admin only). */
+export async function fetchAdminRoster(id: string, cookieHeader?: string): Promise<AdminRosterEntry[]> {
+  if (!cookieHeader) {
+    return [];
+  }
+  try {
+    const response = await apiFetch(`/api/v1/admin/events/${encodeURIComponent(id)}/signups`, cookieHeader);
+    if (!response.ok) {
+      return [];
+    }
+    const body = (await response.json()) as { signups?: AdminRosterEntry[] };
+    return body.signups ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** All registered users (admin only). */
+export async function fetchAdminUsers(cookieHeader?: string): Promise<ApiUser[]> {
+  if (!cookieHeader) {
+    return [];
+  }
+  try {
+    const response = await apiFetch("/api/v1/admin/users", cookieHeader);
+    if (!response.ok) {
+      return [];
+    }
+    const body = (await response.json()) as { users?: ApiUser[] };
+    return body.users ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** All CMS content blocks (admin only). */
+export async function fetchAdminContentList(cookieHeader?: string): Promise<ApiContent[]> {
+  if (!cookieHeader) {
+    return [];
+  }
+  try {
+    const response = await apiFetch("/api/v1/admin/content", cookieHeader);
+    if (!response.ok) {
+      return [];
+    }
+    const body = (await response.json()) as { content?: ApiContent[] };
+    return body.content ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Publication state in plain language for admin screens. The backend already
+ * computes the machine state; this adds the admin-facing badge copy.
+ */
+export function publicationBadge(event: ApiEvent): { label: string; tone: "live" | "scheduled" | "draft" } {
+  const state = event.publication_state ?? (event.published ? "live" : "draft");
+  if (state === "live") {
+    return { label: "Visible on the site", tone: "live" };
+  }
+  if (state === "scheduled") {
+    return { label: "Scheduled — hidden for now", tone: "scheduled" };
+  }
+  return { label: "Draft — not published", tone: "draft" };
+}

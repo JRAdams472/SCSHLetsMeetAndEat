@@ -293,3 +293,88 @@ WHERE signup_id = ? AND status = 'pending'`, id); err != nil {
 	}
 	return s.GetSignup(ctx, id)
 }
+
+// RosterEntry is the administrator-facing view of a signup: the signup
+// record itself plus the signed-in member's name and email when the signup
+// is attached to an account. Guest signups carry only their guest name.
+type RosterEntry struct {
+	Signup
+	MemberName  string `json:"member_name,omitempty"`
+	MemberEmail string `json:"member_email,omitempty"`
+}
+
+// ListRosterForEvent returns all signups for an event with member contact
+// details joined in, ordered by insertion. Intended for admin roster views.
+func (s *Store) ListRosterForEvent(ctx context.Context, eventID int64) ([]RosterEntry, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT es.id,
+       es.event_id,
+       es.user_id,
+       es.guest_name,
+       es.party_size,
+       es.status,
+       es.notes,
+       CAST(es.created_at AS TEXT),
+       CAST(es.updated_at AS TEXT),
+       COALESCE(u.display_name, ''),
+       COALESCE(u.email, '')
+FROM event_signups es
+LEFT JOIN users u ON u.id = es.user_id
+WHERE es.event_id = ?
+ORDER BY es.id ASC`, eventID)
+	if err != nil {
+		return nil, fmt.Errorf("listing roster for event %d: %w", eventID, err)
+	}
+	defer rows.Close()
+
+	entries := []RosterEntry{}
+	for rows.Next() {
+		var entry RosterEntry
+		var userID sql.NullInt64
+		var guestName sql.NullString
+		var notes sql.NullString
+		var createdAt string
+		var updatedAt string
+
+		if err := rows.Scan(
+			&entry.ID,
+			&entry.EventID,
+			&userID,
+			&guestName,
+			&entry.PartySize,
+			&entry.Status,
+			&notes,
+			&createdAt,
+			&updatedAt,
+			&entry.MemberName,
+			&entry.MemberEmail,
+		); err != nil {
+			return nil, fmt.Errorf("scanning roster entry: %w", err)
+		}
+		if userID.Valid {
+			id := userID.Int64
+			entry.UserID = &id
+		}
+		if guestName.Valid {
+			entry.GuestName = guestName.String
+		}
+		if notes.Valid {
+			entry.Notes = notes.String
+		}
+		parsedCreatedAt, err := parseSQLiteTime(createdAt)
+		if err != nil {
+			return nil, fmt.Errorf("scanning roster created_at: %w", err)
+		}
+		entry.CreatedAt = parsedCreatedAt
+		parsedUpdatedAt, err := parseSQLiteTime(updatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("scanning roster updated_at: %w", err)
+		}
+		entry.UpdatedAt = parsedUpdatedAt
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing roster for event %d: %w", eventID, err)
+	}
+	return entries, nil
+}

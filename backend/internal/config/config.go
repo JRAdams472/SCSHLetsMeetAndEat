@@ -4,6 +4,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ type Config struct {
 	// (default 1), RATE_LIMIT_MUTATION_BURST (default 10).
 	RateLimitMutationRPS   float64
 	RateLimitMutationBurst float64
+	// UploadsDir is the directory where admin-uploaded images are stored.
+	// Env: UPLOADS_DIR (default: an "uploads" directory beside the database).
+	UploadsDir string
 }
 
 // Load reads configuration from the process environment, applying safe
@@ -85,6 +89,11 @@ func Load() Config {
 	cfg.RateLimitAuthBurst = getenvFloat("RATE_LIMIT_AUTH_BURST", cfg.RateLimitAuthBurst)
 	cfg.RateLimitMutationRPS = getenvFloat("RATE_LIMIT_MUTATION_RPS", cfg.RateLimitMutationRPS)
 	cfg.RateLimitMutationBurst = getenvFloat("RATE_LIMIT_MUTATION_BURST", cfg.RateLimitMutationBurst)
+
+	cfg.UploadsDir = os.Getenv("UPLOADS_DIR")
+	if cfg.UploadsDir == "" {
+		cfg.UploadsDir = filepath.Join(filepath.Dir(cfg.DatabasePath), "uploads")
+	}
 
 	return cfg
 }

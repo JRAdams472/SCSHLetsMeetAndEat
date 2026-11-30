@@ -19,16 +19,22 @@ type API struct {
 	store               *store.Store
 	secureCookies       bool
 	bootstrapAdminEmail string
+	uploadsDir          string
 	sessionTTL          time.Duration
 	now                 func() time.Time
 }
 
 // New creates an API instance.
-func New(st *store.Store, secureCookies bool, bootstrapAdminEmail string) *API {
+func New(st *store.Store, secureCookies bool, bootstrapAdminEmail string, uploadsDir ...string) *API {
+	dir := ""
+	if len(uploadsDir) > 0 {
+		dir = uploadsDir[0]
+	}
 	return &API{
 		store:               st,
 		secureCookies:       secureCookies,
 		bootstrapAdminEmail: bootstrapAdminEmail,
+		uploadsDir:          dir,
 		sessionTTL:          14 * 24 * time.Hour,
 		now:                 time.Now,
 	}
@@ -60,6 +66,9 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/content", a.adminListContent)
 	mux.HandleFunc("PUT /api/v1/admin/content/{key}", a.adminUpsertContent)
 	mux.HandleFunc("GET /api/v1/admin/email-jobs", a.adminListEmailJobs)
+	mux.HandleFunc("POST /api/v1/admin/uploads", a.createUpload)
+	mux.HandleFunc("POST /api/v1/admin/markdown-preview", a.previewMarkdown)
+	mux.HandleFunc("GET /api/v1/uploads/{name}", a.serveUpload)
 }
 
 type errorResponse struct {
