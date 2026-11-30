@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { fetchMe } from "@/lib/api";
 import { enrollPasskey, passkeysSupported, verifyPasskey } from "@/lib/passkeys";
 
 type Passkey = {
@@ -17,9 +16,7 @@ type Passkey = {
  * and verify it each sign-in before the admin area unlocks; members may use
  * one optionally. Written in plain language for non-technical members.
  */
-export default function SecurityPanel() {
-  const [csrfToken, setCsrfToken] = useState<string | null>(null);
-  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+export default function SecurityPanel({ csrfToken }: { csrfToken: string | null }) {
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -32,21 +29,26 @@ export default function SecurityPanel() {
     });
     if (response.ok) {
       const body = (await response.json()) as { passkeys?: Passkey[] };
-      setPasskeys(body.passkeys ?? []);
+      return body.passkeys ?? [];
     }
+    return [];
   }
 
   useEffect(() => {
-    void fetchMe().then((session) => {
-      if (!session) {
-        setSignedIn(false);
-        return;
+    if (!csrfToken) {
+      return;
+    }
+    let cancelled = false;
+    void loadPasskeys(csrfToken).then((keys) => {
+      if (!cancelled) {
+        setPasskeys(keys);
       }
-      setSignedIn(true);
-      setCsrfToken(session.csrfToken);
-      void loadPasskeys(session.csrfToken);
     });
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+     
+  }, [csrfToken]);
 
   async function run(action: () => Promise<void>, success: string) {
     setError(null);
@@ -56,7 +58,7 @@ export default function SecurityPanel() {
       await action();
       setMessage(success);
       if (csrfToken) {
-        await loadPasskeys(csrfToken);
+        setPasskeys(await loadPasskeys(csrfToken));
       }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Something went wrong. Please try again.");
@@ -64,10 +66,7 @@ export default function SecurityPanel() {
     setBusy(false);
   }
 
-  if (signedIn === null) {
-    return <p>Loading…</p>;
-  }
-  if (!signedIn) {
+  if (!csrfToken) {
     return (
       <p>
         Please <Link href="/signin">sign in</Link> to manage your account security.
