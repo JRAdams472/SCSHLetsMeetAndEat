@@ -322,6 +322,21 @@ func (a *API) cancelSignup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"signup": cancelled})
 }
 
+// listMySignups returns the authenticated member's own signups so the public
+// interface can show "you are signed up" state and offer cancellation.
+func (a *API) listMySignups(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := a.authenticate(w, r)
+	if !ok {
+		return
+	}
+	signups, err := a.store.ListSignupsForUser(r.Context(), user.ID)
+	if err != nil {
+		storeError(w, err, "signups not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"signups": signups})
+}
+
 func (a *API) adminListSignups(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireAdmin(w, r); !ok {
 		return

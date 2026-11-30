@@ -3,40 +3,74 @@ import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import CalendarWidget from "@/components/CalendarWidget";
-import { demoEvents, DEMO_CONTENT_LABEL } from "@/lib/demo-events";
-import { nextUpcomingEvent } from "@/lib/events";
+import { fetchPublicEvents } from "@/lib/api";
+import { monthLabel } from "@/lib/calendar";
 
 export const metadata: Metadata = {
   title: "Event calendar",
   description: "Full calendar of Lets Meet & Eat dining events at Sun City Shadow Hills.",
 };
 
+export const dynamic = "force-dynamic";
+
+function parseMonthParam(raw: string | undefined, fallback: Date): { year: number; month: number } {
+  if (raw) {
+    const match = /^(\d{4})-(\d{2})$/.exec(raw);
+    if (match) {
+      const year = Number(match[1]);
+      const month = Number(match[2]) - 1;
+      if (month >= 0 && month <= 11) {
+        return { year, month };
+      }
+    }
+  }
+  return { year: fallback.getFullYear(), month: fallback.getMonth() };
+}
+
+function monthParam(year: number, month: number): string {
+  return `${year}-${String(month + 1).padStart(2, "0")}`;
+}
+
 /**
- * Full-calendar placeholder route. Phase 1 shows the current month with
- * synthetic events; month navigation and API-backed events arrive with the
- * backend phases.
+ * Full calendar page with month-to-month navigation. Navigation is plain
+ * links, so it works without JavaScript and stays predictable.
  */
-export default function CalendarPage() {
+export default async function CalendarPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
+  const { month: rawMonth } = await searchParams;
   const now = new Date();
-  const nextEvent = nextUpcomingEvent(demoEvents, now);
-  const calendarAnchor = nextEvent ? new Date(nextEvent.startsAt) : now;
+  const events = await fetchPublicEvents();
+  const { year, month } = parseMonthParam(rawMonth, now);
+
+  const prev = new Date(year, month - 1, 1);
+  const next = new Date(year, month + 1, 1);
 
   return (
     <>
       <SiteHeader currentPath="/calendar" />
       <main className="page-main">
         <h1 className="page-title">Event calendar</h1>
-        <p>
-          Every planned gathering in one place. Choose an event name to read its details.
-        </p>
-        <div className="demo-note" role="note">
-          <strong>Phase 1 preview:</strong> {DEMO_CONTENT_LABEL}. Month-to-month navigation
-          arrives when real event data is connected in a later phase.
-        </div>
+        <p>Every planned gathering in one place. Choose an event name to read its details.</p>
+
+        <nav className="calendar-nav" aria-label="Choose a month">
+          <Link className="button button-secondary" href={`/calendar?month=${monthParam(prev.getFullYear(), prev.getMonth())}`}>
+            ← {monthLabel(prev.getFullYear(), prev.getMonth())}
+          </Link>
+          <strong className="calendar-nav-current" aria-current="true">
+            {monthLabel(year, month)}
+          </strong>
+          <Link className="button button-secondary" href={`/calendar?month=${monthParam(next.getFullYear(), next.getMonth())}`}>
+            {monthLabel(next.getFullYear(), next.getMonth())} →
+          </Link>
+        </nav>
+
         <CalendarWidget
-          events={demoEvents}
-          year={calendarAnchor.getFullYear()}
-          month={calendarAnchor.getMonth()}
+          events={events}
+          year={year}
+          month={month}
           today={now}
           headingId="calendar-page-heading"
           showFullCalendarLink={false}

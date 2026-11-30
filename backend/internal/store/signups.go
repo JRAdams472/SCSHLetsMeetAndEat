@@ -218,6 +218,32 @@ ORDER BY id ASC`, eventID)
 	return signups, nil
 }
 
+// ListSignupsForUser returns a user's signups in insertion order, optionally
+// including cancelled rows. Active signups are what a member sees as "my
+// signups" in the public interface.
+func (s *Store) ListSignupsForUser(ctx context.Context, userID int64) ([]Signup, error) {
+	rows, err := s.db.QueryContext(ctx, signupSelect+`
+WHERE user_id = ?
+ORDER BY id ASC`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("listing signups for user %d: %w", userID, err)
+	}
+	defer rows.Close()
+
+	signups := []Signup{}
+	for rows.Next() {
+		signup, err := scanSignup(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning user signup list: %w", err)
+		}
+		signups = append(signups, signup)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing signups for user %d: %w", userID, err)
+	}
+	return signups, nil
+}
+
 // GetSignup returns one signup by id.
 func (s *Store) GetSignup(ctx context.Context, id int64) (Signup, error) {
 	signup, err := scanSignup(s.db.QueryRowContext(ctx, signupSelect+`

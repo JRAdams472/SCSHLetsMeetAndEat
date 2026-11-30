@@ -1,11 +1,19 @@
 import Image from "next/image";
 import Link from "next/link";
+import { headers } from "next/headers";
+import { fetchMe } from "@/lib/api";
+import SignOutButton from "@/components/SignOutButton";
 
 /**
  * Calm site header: Lets Meet & Eat primary branding, Sun City Shadow Hills
- * as the secondary community identity, and literal navigation labels.
+ * as the secondary community identity, literal navigation labels, and the
+ * current sign-in state. Auth state is resolved server-side by forwarding
+ * the session cookie to the backend.
  */
-export default function SiteHeader({ currentPath = "/" }: { currentPath?: string }) {
+export default async function SiteHeader({ currentPath = "/" }: { currentPath?: string }) {
+  const cookieHeader = (await headers()).get("cookie") ?? "";
+  const session = await fetchMe(cookieHeader);
+
   const links = [
     { href: "/", label: "Home" },
     { href: "/calendar", label: "Calendar" },
@@ -50,6 +58,25 @@ export default function SiteHeader({ currentPath = "/" }: { currentPath?: string
                 </Link>
               </li>
             ))}
+            {session ? (
+              <>
+                <li className="nav-user">
+                  <span className="nav-user-name">Signed in as {session.user.display_name}</span>
+                </li>
+                <li>
+                  <SignOutButton csrfToken={session.csrfToken} />
+                </li>
+              </>
+            ) : (
+              <li>
+                <Link
+                  href="/signin"
+                  aria-current={currentPath === "/signin" ? "page" : undefined}
+                >
+                  Sign In
+                </Link>
+              </li>
+            )}
           </ul>
         </nav>
       </div>

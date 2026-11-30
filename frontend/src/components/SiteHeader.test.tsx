@@ -1,27 +1,66 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import SiteHeader from "./SiteHeader";
 import SiteFooter from "./SiteFooter";
 
+vi.mock("next/headers", () => ({
+  headers: vi.fn(async () => new Headers({ cookie: "meetandeat_session=test" })),
+}));
+
+const fetchMeMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({
+  fetchMe: fetchMeMock,
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
 describe("SiteHeader", () => {
-  it("shows both brand identities", () => {
-    render(<SiteHeader currentPath="/" />);
+  beforeEach(() => {
+    fetchMeMock.mockReset();
+    fetchMeMock.mockResolvedValue(null);
+  });
+
+  async function renderHeader(currentPath = "/") {
+    render(await SiteHeader({ currentPath }));
+  }
+
+  it("shows both brand identities", async () => {
+    await renderHeader();
     expect(screen.getByAltText(/Lets Meet & Eat club logo/)).toBeTruthy();
     expect(screen.getByAltText(/Sun City Shadow Hills community logo/)).toBeTruthy();
   });
 
-  it("uses literal navigation labels", () => {
-    render(<SiteHeader currentPath="/" />);
+  it("uses literal navigation labels", async () => {
+    await renderHeader();
     expect(screen.getByRole("link", { name: "Home" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Calendar" })).toBeTruthy();
   });
 
-  it("marks the current page in navigation", () => {
-    render(<SiteHeader currentPath="/calendar" />);
+  it("marks the current page in navigation", async () => {
+    await renderHeader("/calendar");
     const calendar = screen.getByRole("link", { name: "Calendar" });
     expect(calendar.getAttribute("aria-current")).toBe("page");
     const home = screen.getByRole("link", { name: "Home" });
     expect(home.getAttribute("aria-current")).toBeNull();
+  });
+
+  it("shows a Sign In link when signed out", async () => {
+    await renderHeader();
+    expect(screen.getByRole("link", { name: "Sign In" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Sign Out/ })).toBeNull();
+  });
+
+  it("shows the member name and Sign Out when signed in", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "mary@example.com", display_name: "Mary Smith", role: "member", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader();
+    expect(screen.getByText(/Signed in as Mary Smith/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign Out" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign In" })).toBeNull();
   });
 });
 
