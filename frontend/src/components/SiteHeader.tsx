@@ -58,6 +58,13 @@ export default async function SiteHeader({ currentPath = "/" }: { currentPath?: 
                 </Link>
               </li>
             ))}
+            {session?.user.role === "admin" ? (
+              <li>
+                <Link href="/admin" aria-current={currentPath === "/admin" ? "page" : undefined}>
+                  Admin
+                </Link>
+              </li>
+            ) : null}
             {session ? (
               <>
                 <li className="nav-user">

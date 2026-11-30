@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  fetchAdminContentList,
+  fetchAdminEvent,
+  fetchAdminEvents,
+  fetchAdminRoster,
+  fetchAdminUsers,
   fetchContent,
   fetchMe,
   fetchMySignups,
   fetchPublicEvent,
   fetchPublicEvents,
+  publicationBadge,
   toClubEvent,
   type ApiEvent,
 } from "./api";
@@ -175,5 +181,144 @@ describe("API fetch helpers", () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
     expect(await fetchMySignups("meetandeat_session=abc")).toEqual([]);
+  });
+});
+
+describe("admin fetch helpers", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch(status: number, body: unknown) {
+    const fetchMock = vi.fn(async () => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("fetchAdminEvents returns the full event list", async () => {
+    const fetchMock = stubFetch(200, { events: [apiEvent] });
+    const events = await fetchAdminEvents("meetandeat_session=abc");
+    expect(events).toHaveLength(1);
+    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    expect(url).toContain("/api/v1/admin/events");
+  });
+
+  it("fetchAdminEvents returns empty without a cookie or on failure", async () => {
+    expect(await fetchAdminEvents("")).toEqual([]);
+    expect(await fetchAdminEvents(undefined)).toEqual([]);
+    stubFetch(500, {});
+    expect(await fetchAdminEvents("meetandeat_session=abc")).toEqual([]);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
+    expect(await fetchAdminEvents("meetandeat_session=abc")).toEqual([]);
+  });
+
+  it("fetchAdminEvent returns one event or null", async () => {
+    stubFetch(200, { event: apiEvent });
+    expect(await fetchAdminEvent("7", "meetandeat_session=abc")).not.toBeNull();
+    expect(await fetchAdminEvent("7", "")).toBeNull();
+
+    vi.unstubAllGlobals();
+    stubFetch(404, {});
+    expect(await fetchAdminEvent("7", "meetandeat_session=abc")).toBeNull();
+
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
+    expect(await fetchAdminEvent("7", "meetandeat_session=abc")).toBeNull();
+  });
+
+  it("fetchAdminRoster returns roster entries with member details", async () => {
+    const fetchMock = stubFetch(200, {
+      signups: [
+        {
+          id: 1,
+          event_id: 7,
+          user_id: 2,
+          party_size: 3,
+          status: "confirmed",
+          member_name: "Mary Smith",
+          member_email: "mary@example.com",
+        },
+      ],
+    });
+    const roster = await fetchAdminRoster("7", "meetandeat_session=abc");
+    expect(roster).toHaveLength(1);
+    expect(roster[0].member_name).toBe("Mary Smith");
+    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    expect(url).toContain("/api/v1/admin/events/7/signups");
+
+    expect(await fetchAdminRoster("7", "")).toEqual([]);
+    vi.unstubAllGlobals();
+    stubFetch(500, {});
+    expect(await fetchAdminRoster("7", "meetandeat_session=abc")).toEqual([]);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
+    expect(await fetchAdminRoster("7", "meetandeat_session=abc")).toEqual([]);
+  });
+
+  it("fetchAdminUsers returns the user list", async () => {
+    stubFetch(200, {
+      users: [{ id: 1, email: "a@example.com", display_name: "A", role: "member", disabled: false }],
+    });
+    const users = await fetchAdminUsers("meetandeat_session=abc");
+    expect(users).toHaveLength(1);
+
+    expect(await fetchAdminUsers("")).toEqual([]);
+    vi.unstubAllGlobals();
+    stubFetch(403, {});
+    expect(await fetchAdminUsers("meetandeat_session=abc")).toEqual([]);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
+    expect(await fetchAdminUsers("meetandeat_session=abc")).toEqual([]);
+  });
+
+  it("fetchAdminContentList returns content blocks", async () => {
+    stubFetch(200, {
+      content: [{ content_key: "home.about", content_md: "hi", content_html: "<p>hi</p>" }],
+    });
+    const blocks = await fetchAdminContentList("meetandeat_session=abc");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].content_key).toBe("home.about");
+
+    expect(await fetchAdminContentList("")).toEqual([]);
+    vi.unstubAllGlobals();
+    stubFetch(500, {});
+    expect(await fetchAdminContentList("meetandeat_session=abc")).toEqual([]);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
+    expect(await fetchAdminContentList("meetandeat_session=abc")).toEqual([]);
+  });
+});
+
+describe("publicationBadge", () => {
+  it("describes a live event", () => {
+    const badge = publicationBadge({ ...apiEvent, publication_state: "live" });
+    expect(badge.tone).toBe("live");
+    expect(badge.label).toMatch(/visible/i);
+  });
+
+  it("describes a scheduled event", () => {
+    const badge = publicationBadge({ ...apiEvent, publication_state: "scheduled" });
+    expect(badge.tone).toBe("scheduled");
+    expect(badge.label).toMatch(/hidden/i);
+  });
+
+  it("describes a draft", () => {
+    const badge = publicationBadge({ ...apiEvent, publication_state: "draft", published: false });
+    expect(badge.tone).toBe("draft");
+    expect(badge.label).toMatch(/draft/i);
+  });
+
+  it("falls back to the published flag when the state is missing", () => {
+    expect(publicationBadge({ ...apiEvent, publication_state: undefined, published: true }).tone).toBe("live");
+    expect(publicationBadge({ ...apiEvent, publication_state: undefined, published: false }).tone).toBe("draft");
   });
 });

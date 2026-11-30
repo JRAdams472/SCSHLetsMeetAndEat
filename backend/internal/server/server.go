@@ -41,7 +41,7 @@ func buildHandler(cfg config.Config, database *sql.DB) http.Handler {
 	mux.Handle("GET /api/v1/health", healthHandler)
 
 	if database != nil {
-		api.New(store.New(database), cfg.IsProduction(), cfg.BootstrapAdminEmail).RegisterRoutes(mux)
+		api.New(store.New(database), cfg.IsProduction(), cfg.BootstrapAdminEmail, cfg.UploadsDir).RegisterRoutes(mux)
 	}
 
 	return middleware.SecurityHeaders(cfg.EnableHSTS)(

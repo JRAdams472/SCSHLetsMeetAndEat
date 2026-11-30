@@ -345,12 +345,12 @@ func (a *API) adminListSignups(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	signups, err := a.store.ListSignupsForEvent(r.Context(), eventID)
+	roster, err := a.store.ListRosterForEvent(r.Context(), eventID)
 	if err != nil {
 		storeError(w, err, "signups not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"signups": signups})
+	writeJSON(w, http.StatusOK, map[string]any{"signups": roster})
 }
 
 func (a *API) queueSignupReminders(r *http.Request, user store.User, eventID, signupID int64, partySize int) {

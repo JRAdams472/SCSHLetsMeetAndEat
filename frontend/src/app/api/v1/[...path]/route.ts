@@ -44,8 +44,10 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
     forwardHeaders.set("x-forwarded-for", clientIp);
   }
 
+  // Binary-safe: arrayBuffer preserves multipart image uploads byte-for-byte,
+  // where text() would mangle anything that is not valid UTF-8.
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
-  const body = hasBody ? await request.text() : undefined;
+  const body = hasBody ? await request.arrayBuffer() : undefined;
 
   let upstream: Response;
   try {
