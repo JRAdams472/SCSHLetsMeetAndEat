@@ -57,22 +57,34 @@ func (p *ProxySet) Trusted(ip string) bool {
 	return false
 }
 
-// ClientIP resolves the rate-limit identity for a request: when the direct
-// peer is a trusted proxy and X-Forwarded-For is present, the leftmost
-// entry; otherwise the peer address from RemoteAddr.
+// ClientIP resolves the rate-limit identity for a request by walking the
+// X-Forwarded-For chain right-to-left from the direct peer: entries that are
+// themselves trusted proxies are skipped, and the first untrusted entry is
+// the real client. Visitor-controlled entries can only ever appear to the
+// left of the addresses trusted proxies appended, so they are never reached
+// (finding F4). When the peer is not a trusted proxy, XFF is ignored
+// entirely and the peer address is the identity.
 func ClientIP(remoteAddr, xff string, proxies *ProxySet) string {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
 		host = remoteAddr
 	}
-	if proxies.Trusted(host) && xff != "" {
-		if first, _, found := strings.Cut(xff, ","); found || xff != "" {
-			candidate := strings.TrimSpace(first)
-			if candidate != "" {
-				if _, err := netip.ParseAddr(candidate); err == nil {
-					return candidate
-				}
-			}
+	if !proxies.Trusted(host) || xff == "" {
+		return host
+	}
+	entries := strings.Split(xff, ",")
+	for i := len(entries) - 1; i >= 0; i-- {
+		candidate := strings.TrimSpace(entries[i])
+		if candidate == "" {
+			continue
+		}
+		if _, err := netip.ParseAddr(candidate); err != nil {
+			// A malformed entry means the chain is corrupt; distrust it
+			// entirely rather than keying rate limits on garbage.
+			return host
+		}
+		if !proxies.Trusted(candidate) {
+			return candidate
 		}
 	}
 	return host

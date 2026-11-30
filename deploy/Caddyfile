@@ -6,15 +6,50 @@
 # production compose file. For a first boot before DNS is ready you can use
 # a hosts entry and https://localhost instead, accepting the self-signed
 # warning during setup only.
+#
+# This file requires the custom Caddy build in deploy/Dockerfile.caddy
+# (stock Caddy has no rate_limit module).
 
 {$SITE_DOMAIN:localhost} {
 	# Compress text responses; images are already compressed.
 	encode zstd gzip
 
+	# Reject oversized bodies at the edge before they can consume memory in
+	# the frontend proxy (finding F3). The largest legitimate request is an
+	# image upload (~8 MB cap inside the app); 10 MB leaves headroom while
+	# anything larger dies here unread.
+	request_body {
+		max_size 10MB
+	}
+
+	# Edge rate limiting absorbs floods before they reach the application
+	# (findings F2/F3). The per-visitor zone is generous for ordinary
+	# browsing; the auth zone is strict because no resident signs in more
+	# than a few times a day. Caddy is the outermost hop, so {remote_host}
+	# is always the real visitor address here.
+	rate_limit {
+		zone per_visitor {
+			key {remote_host}
+			window 1m
+			events 300
+		}
+		zone auth_attempts {
+			match {
+				path /api/v1/auth/*
+				method POST
+			}
+			key {remote_host}
+			window 1m
+			events 12
+		}
+	}
+
 	# Everything goes through the Next.js frontend, which proxies /api/v1/*
-	# to the backend with the client IP in X-Forwarded-For. Caddy appends the
-	# real client IP automatically (trusted_proxies is not needed here because
-	# Caddy itself is the outermost hop).
+	# to the backend. X-Real-IP is the canonical client-IP header for the
+	# whole chain: header_up OVERWRITES any visitor-supplied copy, so
+	# downstream services can trust it unconditionally (finding F4).
+	# Visitor-supplied X-Forwarded-For entries are never trusted downstream —
+	# the frontend discards them and forwards X-Real-IP instead.
 	reverse_proxy frontend:3000 {
 		header_up X-Forwarded-Proto {scheme}
 		header_up X-Real-IP {remote_host}

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ServiceUnavailableError,
   fetchAdminContentList,
   fetchAdminEvent,
   fetchAdminEvents,
@@ -92,14 +93,19 @@ describe("API fetch helpers", () => {
     expect(events[0].title).toBe("Holiday dinner");
   });
 
-  it("fetchPublicEvents returns empty list on error responses", async () => {
+  it("fetchPublicEvents throws when the backend cannot answer honestly", async () => {
+    // Honest degradation (finding F2): throttling and server failure must
+    // surface as a visible error, never as a silent empty calendar.
     stubFetch(500, {});
-    expect(await fetchPublicEvents()).toEqual([]);
-  });
+    await expect(fetchPublicEvents()).rejects.toBeInstanceOf(ServiceUnavailableError);
 
-  it("fetchPublicEvents returns empty list when fetch throws", async () => {
+    vi.unstubAllGlobals();
+    stubFetch(429, {});
+    await expect(fetchPublicEvents()).rejects.toBeInstanceOf(ServiceUnavailableError);
+
+    vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchPublicEvents()).toEqual([]);
+    await expect(fetchPublicEvents()).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchPublicEvent returns one event or null", async () => {
@@ -113,7 +119,7 @@ describe("API fetch helpers", () => {
 
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchPublicEvent("7")).toBeNull();
+    await expect(fetchPublicEvent("7")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchContent returns null for missing blocks", async () => {
@@ -127,7 +133,7 @@ describe("API fetch helpers", () => {
 
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchContent("home.about")).toBeNull();
+    await expect(fetchContent("home.about")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchMe returns null without a session cookie", async () => {
@@ -160,7 +166,8 @@ describe("API fetch helpers", () => {
 
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchMe("meetandeat_session=abc")).toBeNull();
+    // An unreachable backend must never look like "signed out" (finding F2).
+    await expect(fetchMe("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchMySignups returns signups only with a session", async () => {
@@ -176,11 +183,11 @@ describe("API fetch helpers", () => {
 
     vi.unstubAllGlobals();
     stubFetch(500, {});
-    expect(await fetchMySignups("meetandeat_session=abc")).toEqual([]);
+    await expect(fetchMySignups("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
 
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchMySignups("meetandeat_session=abc")).toEqual([]);
+    await expect(fetchMySignups("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 });
 
@@ -211,14 +218,14 @@ describe("admin fetch helpers", () => {
     expect(url).toContain("/api/v1/admin/events");
   });
 
-  it("fetchAdminEvents returns empty without a cookie or on failure", async () => {
+  it("fetchAdminEvents returns empty without a cookie and throws on failure", async () => {
     expect(await fetchAdminEvents("")).toEqual([]);
     expect(await fetchAdminEvents(undefined)).toEqual([]);
     stubFetch(500, {});
-    expect(await fetchAdminEvents("meetandeat_session=abc")).toEqual([]);
+    await expect(fetchAdminEvents("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchAdminEvents("meetandeat_session=abc")).toEqual([]);
+    await expect(fetchAdminEvents("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchAdminEvent returns one event or null", async () => {
@@ -232,7 +239,7 @@ describe("admin fetch helpers", () => {
 
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchAdminEvent("7", "meetandeat_session=abc")).toBeNull();
+    await expect(fetchAdminEvent("7", "meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchAdminRoster returns roster entries with member details", async () => {
@@ -258,10 +265,10 @@ describe("admin fetch helpers", () => {
     expect(await fetchAdminRoster("7", "")).toEqual([]);
     vi.unstubAllGlobals();
     stubFetch(500, {});
-    expect(await fetchAdminRoster("7", "meetandeat_session=abc")).toEqual([]);
+    await expect(fetchAdminRoster("7", "meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchAdminRoster("7", "meetandeat_session=abc")).toEqual([]);
+    await expect(fetchAdminRoster("7", "meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchAdminUsers returns the user list", async () => {
@@ -273,11 +280,12 @@ describe("admin fetch helpers", () => {
 
     expect(await fetchAdminUsers("")).toEqual([]);
     vi.unstubAllGlobals();
+    // A legitimate refusal (not an admin) is an empty answer, not an error.
     stubFetch(403, {});
     expect(await fetchAdminUsers("meetandeat_session=abc")).toEqual([]);
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchAdminUsers("meetandeat_session=abc")).toEqual([]);
+    await expect(fetchAdminUsers("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchAdminContentList returns content blocks", async () => {
@@ -291,10 +299,10 @@ describe("admin fetch helpers", () => {
     expect(await fetchAdminContentList("")).toEqual([]);
     vi.unstubAllGlobals();
     stubFetch(500, {});
-    expect(await fetchAdminContentList("meetandeat_session=abc")).toEqual([]);
+    await expect(fetchAdminContentList("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect(await fetchAdminContentList("meetandeat_session=abc")).toEqual([]);
+    await expect(fetchAdminContentList("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 });
 

@@ -23,6 +23,8 @@ type API struct {
 	publicURL         string
 	passkeyChallenges *passkeyChallengesStore
 	sessionTTL        time.Duration
+	loginThrottle     *loginThrottle
+	bcryptSem         chan struct{}
 	now               func() time.Time
 }
 
@@ -39,6 +41,8 @@ func New(st *store.Store, secureCookies bool, uploadsDir ...string) *API {
 		sessionTTL:        14 * 24 * time.Hour,
 		publicURL:         "http://localhost:13000",
 		passkeyChallenges: newPasskeyChallenges(),
+		loginThrottle:     newLoginThrottle(),
+		bcryptSem:         make(chan struct{}, defaultBcryptConcurrency),
 		now:               time.Now,
 	}
 }
@@ -77,6 +81,9 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/passkeys/assert/finish", a.passkeyAssertFinish)
 	mux.HandleFunc("GET /api/v1/auth/passkeys", a.listPasskeys)
 	mux.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", a.deletePasskey)
+	mux.HandleFunc("GET /api/v1/auth/sessions", a.listSessions)
+	mux.HandleFunc("POST /api/v1/auth/sign-out-everywhere", a.signOutEverywhere)
+	mux.HandleFunc("DELETE /api/v1/auth/sessions/{id}", a.deleteSession)
 
 	mux.HandleFunc("GET /api/v1/events", a.listPublicEvents)
 	mux.HandleFunc("GET /api/v1/events/{id}", a.getPublicEvent)
