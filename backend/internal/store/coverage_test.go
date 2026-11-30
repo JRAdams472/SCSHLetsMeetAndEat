@@ -899,3 +899,29 @@ func TestCoverageSmallHelpers(t *testing.T) {
 		t.Error("validUserRole mismatch: unknown roles must be rejected")
 	}
 }
+
+func TestListSignupsForUserAndRosterCoverage(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	user := mustCreateUser(t, store, "roster-member@example.com", "member")
+
+	event, err := store.CreateEvent(ctx, EventInput{
+		Title: "Roster Event", EventDate: "2099-01-01", Capacity: 10, Published: true,
+	})
+	if err != nil {
+		t.Fatalf("create event: %v", err)
+	}
+	userID := user.ID
+	if _, err := store.CreateSignup(ctx, SignupInput{EventID: event.ID, UserID: &userID, PartySize: 2}); err != nil {
+		t.Fatalf("create signup: %v", err)
+	}
+
+	mine, err := store.ListSignupsForUser(ctx, user.ID)
+	if err != nil || len(mine) != 1 {
+		t.Fatalf("signups for user = %d err %v, want 1", len(mine), err)
+	}
+	roster, err := store.ListRosterForEvent(ctx, event.ID)
+	if err != nil || len(roster) != 1 {
+		t.Fatalf("roster = %d err %v, want 1", len(roster), err)
+	}
+}

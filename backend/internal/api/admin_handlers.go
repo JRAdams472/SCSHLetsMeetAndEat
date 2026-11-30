@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/markdown"
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
@@ -129,6 +130,10 @@ func (a *API) adminChangeUserRole(w http.ResponseWriter, r *http.Request) {
 	promoting := store.RoleRank(req.Role) > store.RoleRank(target.Role)
 	if promoting && !store.ValidAttestationMethod(req.AttestationMethod) {
 		writeError(w, http.StatusBadRequest, "attestation_required", "choose how you verified this member's identity before making them an administrator")
+		return
+	}
+	if promoting && a.emailEnabled && target.EmailVerifiedAt == nil {
+		writeError(w, http.StatusConflict, "email_unverified", "this member has not verified their email address yet — unverified accounts cannot become administrators")
 		return
 	}
 
@@ -266,5 +271,71 @@ func (a *API) adminEmailStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled": a.emailEnabled,
 		"counts":  counts,
+	})
+}
+
+// adminAttestUser records an operator's out-of-band identity verification for
+// a member. This is the sign-in verification path when email delivery is
+// disabled, and it never marks the mailbox itself as verified.
+func (a *API) adminAttestUser(w http.ResponseWriter, r *http.Request) {
+	operator, ok := a.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Method string `json:"method"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if !store.ValidAttestationMethod(req.Method) {
+		writeError(w, http.StatusBadRequest, "invalid_method", "choose how you verified this member's identity")
+		return
+	}
+	if _, err := a.store.UserByID(r.Context(), id); err != nil {
+		storeError(w, err, "user not found")
+		return
+	}
+	if err := a.store.CreateIdentityAttestation(r.Context(), store.IdentityAttestation{
+		UserID:     id,
+		AttestedBy: operator.ID,
+		Method:     req.Method,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not record the verification")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "identity_attested"})
+}
+
+// adminResetLink is the documented operator-assisted recovery path. It issues
+// a single-use reset token for a member whose identity the operator has
+// verified out of band, and returns the raw link exactly once. Use it when
+// the member cannot receive the reset email — most importantly when email
+// delivery is disabled entirely.
+func (a *API) adminResetLink(w http.ResponseWriter, r *http.Request) {
+	operator, ok := a.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	target, err := a.store.UserByID(r.Context(), id)
+	if err != nil {
+		storeError(w, err, "user not found")
+		return
+	}
+	raw, err := a.newStoreToken(r.Context(), target.ID, store.PurposePasswordReset, 24*time.Hour, &operator.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not create the reset link")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"reset_url": strings.TrimRight(a.publicURL, "/") + "/reset-password?token=" + raw,
 	})
 }

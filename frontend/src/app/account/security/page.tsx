@@ -1,0 +1,31 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { fetchMe } from "@/lib/api";
+import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
+import SecurityPanel from "@/components/SecurityPanel";
+
+export const metadata: Metadata = {
+  title: "Account security",
+  description: "Manage passkeys and security verification for your Lets Meet & Eat account.",
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function SecurityPage() {
+  const cookieHeader = (await headers()).get("cookie") ?? "";
+  const session = await fetchMe(cookieHeader);
+
+  return (
+    <>
+      <SiteHeader />
+      <main className="page-main">
+        <h1 className="page-title">Account security</h1>
+        <div className="content-card auth-card">
+          <SecurityPanel csrfToken={session?.csrfToken ?? null} />
+        </div>
+      </main>
+      <SiteFooter />
+    </>
+  );
+}

@@ -43,6 +43,13 @@ async function proxy(request: NextRequest, path: string[]): Promise<Response> {
   if (clientIp) {
     forwardHeaders.set("x-forwarded-for", clientIp);
   }
+  // The backend's same-origin check compares the Origin header against the
+  // public host, which is this frontend's host — not the backend's internal
+  // one. Forward it explicitly (the inbound Host itself is hop-by-hop).
+  const publicHost = request.headers.get("host");
+  if (publicHost) {
+    forwardHeaders.set("x-forwarded-host", publicHost);
+  }
 
   // Binary-safe: arrayBuffer preserves multipart image uploads byte-for-byte,
   // where text() would mangle anything that is not valid UTF-8.

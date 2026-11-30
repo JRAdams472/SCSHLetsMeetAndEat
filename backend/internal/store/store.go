@@ -59,6 +59,9 @@ type Session struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	IPAddress string    `json:"-"`
 	UserAgent string    `json:"-"`
+	// MFAVerified records that the second-factor ceremony completed on this
+	// session. Privileged accounts cannot use the admin area without it.
+	MFAVerified bool `json:"mfa_verified"`
 }
 
 // Event is a club event with Markdown source and sanitized rendered HTML.

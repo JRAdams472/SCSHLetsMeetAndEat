@@ -16,12 +16,14 @@ const sessionCookieName = "meetandeat_session"
 
 // API contains the HTTP handlers and dependencies for the application API.
 type API struct {
-	store         *store.Store
-	secureCookies bool
-	uploadsDir    string
-	emailEnabled  bool
-	sessionTTL    time.Duration
-	now           func() time.Time
+	store             *store.Store
+	secureCookies     bool
+	uploadsDir        string
+	emailEnabled      bool
+	publicURL         string
+	passkeyChallenges *passkeyChallengesStore
+	sessionTTL        time.Duration
+	now               func() time.Time
 }
 
 // New creates an API instance.
@@ -31,11 +33,13 @@ func New(st *store.Store, secureCookies bool, uploadsDir ...string) *API {
 		dir = uploadsDir[0]
 	}
 	return &API{
-		store:         st,
-		secureCookies: secureCookies,
-		uploadsDir:    dir,
-		sessionTTL:    14 * 24 * time.Hour,
-		now:           time.Now,
+		store:             st,
+		secureCookies:     secureCookies,
+		uploadsDir:        dir,
+		sessionTTL:        14 * 24 * time.Hour,
+		publicURL:         "http://localhost:13000",
+		passkeyChallenges: newPasskeyChallenges(),
+		now:               time.Now,
 	}
 }
 
@@ -47,12 +51,32 @@ func (a *API) WithEmailEnabled(enabled bool) *API {
 	return a
 }
 
+// WithPublicURL sets the externally visible site URL used to build links in
+// verification and recovery emails.
+func (a *API) WithPublicURL(url string) *API {
+	if url != "" {
+		a.publicURL = url
+	}
+	return a
+}
+
 // RegisterRoutes registers all API routes on mux.
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/register", a.register)
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
 	mux.HandleFunc("GET /api/v1/auth/me", a.me)
+	mux.HandleFunc("GET /api/v1/auth/csrf-token", a.preSessionCSRF)
+	mux.HandleFunc("POST /api/v1/auth/verify-email", a.verifyEmail)
+	mux.HandleFunc("POST /api/v1/auth/resend-verification", a.resendVerification)
+	mux.HandleFunc("POST /api/v1/auth/forgot-password", a.forgotPassword)
+	mux.HandleFunc("POST /api/v1/auth/reset-password", a.resetPassword)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/register/begin", a.passkeyRegisterBegin)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/register/finish", a.passkeyRegisterFinish)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/assert/begin", a.passkeyAssertBegin)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/assert/finish", a.passkeyAssertFinish)
+	mux.HandleFunc("GET /api/v1/auth/passkeys", a.listPasskeys)
+	mux.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", a.deletePasskey)
 
 	mux.HandleFunc("GET /api/v1/events", a.listPublicEvents)
 	mux.HandleFunc("GET /api/v1/events/{id}", a.getPublicEvent)
@@ -65,6 +89,8 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/users", a.adminListUsers)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", a.adminUpdateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/role", a.adminChangeUserRole)
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/attest", a.adminAttestUser)
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-link", a.adminResetLink)
 	mux.HandleFunc("GET /api/v1/admin/events", a.adminListEvents)
 	mux.HandleFunc("POST /api/v1/admin/events", a.adminCreateEvent)
 	mux.HandleFunc("GET /api/v1/admin/events/{id}", a.adminGetEvent)

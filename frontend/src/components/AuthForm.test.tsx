@@ -8,13 +8,23 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, refresh: refreshMock }),
 }));
 
-function stubFetchOnce(status: number, body: unknown) {
+/**
+ * The forms first fetch the pre-session CSRF token, then POST. The mock
+ * dispatches on the URL: the token GET always succeeds; POSTs return the
+ * response the test stubbed.
+ */
+function stubAuthFetch(status: number, body: unknown) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const fetchMock: any = vi.fn(async () => ({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  }));
+  const fetchMock: any = vi.fn(async (url: string) => {
+    if (url === "/api/v1/auth/csrf-token") {
+      return { ok: true, status: 200, json: async () => ({ csrf_token: "test-pre-token" }) };
+    }
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+    };
+  });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -36,7 +46,7 @@ describe("AuthForm sign-in", () => {
   });
 
   it("signs in and returns to the next page", async () => {
-    const fetchMock = stubFetchOnce(200, { user: { id: 1 }, csrf_token: "x" });
+    const fetchMock = stubAuthFetch(200, { user: { id: 1 }, csrf_token: "x" });
     render(<AuthForm mode="signin" next="/events/7" />);
     fillSignin();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -46,11 +56,14 @@ describe("AuthForm sign-in", () => {
       "/api/v1/auth/login",
       expect.objectContaining({ method: "POST" }),
     );
+    // The double-submit token fetched first must be echoed in the header.
+    const loginCall = fetchMock.mock.calls.find((call: unknown[]) => call[0] === "/api/v1/auth/login");
+    expect((loginCall?.[1] as RequestInit).headers).toMatchObject({ "X-CSRF-Token": "test-pre-token" });
     expect(refreshMock).toHaveBeenCalled();
   });
 
   it("rejects malformed emails before calling the server", async () => {
-    const fetchMock = stubFetchOnce(200, {});
+    const fetchMock = stubAuthFetch(200, {});
     const { container } = render(<AuthForm mode="signin" next="/" />);
     fillSignin("not-an-email");
     // fireEvent.submit bypasses the browser's own type=email validation, so
@@ -63,7 +76,7 @@ describe("AuthForm sign-in", () => {
   });
 
   it("rejects short passwords before calling the server", async () => {
-    const fetchMock = stubFetchOnce(200, {});
+    const fetchMock = stubAuthFetch(200, {});
     render(<AuthForm mode="signin" next="/" />);
     fillSignin("mary@example.com", "short");
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -72,7 +85,7 @@ describe("AuthForm sign-in", () => {
   });
 
   it("explains wrong credentials in plain language", async () => {
-    stubFetchOnce(401, { error: { code: "invalid_credentials", message: "no" } });
+    stubAuthFetch(401, { error: { code: "invalid_credentials", message: "no" } });
     render(<AuthForm mode="signin" next="/" />);
     fillSignin();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -80,16 +93,24 @@ describe("AuthForm sign-in", () => {
   });
 
   it("explains disabled accounts and rate limiting", async () => {
-    stubFetchOnce(403, { error: { code: "account_disabled", message: "no" } });
+    stubAuthFetch(403, { error: { code: "account_disabled", message: "no" } });
     render(<AuthForm mode="signin" next="/" />);
     fillSignin();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/disabled/));
 
     vi.unstubAllGlobals();
-    stubFetchOnce(429, { error: { code: "rate_limited", message: "no" } });
+    stubAuthFetch(429, { error: { code: "rate_limited", message: "no" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Too many attempts/));
+  });
+
+  it("explains unverified accounts in plain language", async () => {
+    stubAuthFetch(403, { error: { code: "verification_required", message: "no" } });
+    render(<AuthForm mode="signin" next="/" />);
+    fillSignin();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/verify your email/));
   });
 
   it("handles network failure", async () => {
@@ -103,7 +124,18 @@ describe("AuthForm sign-in", () => {
   it("falls back for unparseable error bodies and unknown errors", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => ({ ok: false, status: 500, json: async () => { throw new Error("bad"); } })),
+      vi.fn(async (url: string) => {
+        if (url === "/api/v1/auth/csrf-token") {
+          return { ok: true, status: 200, json: async () => ({ csrf_token: "t" }) };
+        }
+        return {
+          ok: false,
+          status: 500,
+          json: async () => {
+            throw new Error("bad");
+          },
+        };
+      }),
     );
     render(<AuthForm mode="signin" next="/" />);
     fillSignin();
@@ -111,10 +143,12 @@ describe("AuthForm sign-in", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Something went wrong/));
   });
 
-  it("links to registration", () => {
+  it("links to registration and password recovery", () => {
     render(<AuthForm mode="signin" next="/events/7" />);
     const link = screen.getByRole("link", { name: /Create an account/ });
     expect((link as HTMLAnchorElement).href).toContain("/register");
+    const forgot = screen.getByRole("link", { name: /Forgot your password/ });
+    expect((forgot as HTMLAnchorElement).href).toContain("/forgot-password");
   });
 });
 
@@ -134,21 +168,27 @@ describe("AuthForm registration", () => {
     fillSignin(email, password);
   }
 
-  it("registers a new account with display name", async () => {
-    const fetchMock = stubFetchOnce(201, { user: { id: 1 }, csrf_token: "x" });
+  it("registers and shows the verification guidance — no automatic sign-in", async () => {
+    const fetchMock = stubAuthFetch(201, { message: "ok" });
     render(<AuthForm mode="register" next="/" />);
     fillRegister();
     fireEvent.click(screen.getByRole("button", { name: /Create my account/ }));
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/"));
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    // Registration never creates a session: the member sees the verification
+    // guidance and a link to sign in instead of being redirected.
+    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/account is ready/));
+    expect(pushMock).not.toHaveBeenCalled();
+    const continueLink = screen.getByRole("link", { name: /Continue to sign in/ });
+    expect((continueLink as HTMLAnchorElement).href).toContain("/signin");
+
+    const registerCall = fetchMock.mock.calls.find((call: unknown[]) => call[0] === "/api/v1/auth/register");
+    const body = JSON.parse((registerCall?.[1] as RequestInit).body as string);
     expect(body.display_name).toBe("Mary Smith");
     expect(body.email).toBe("mary@example.com");
-    expect((fetchMock.mock.calls[0][0] as string)).toBe("/api/v1/auth/register");
   });
 
   it("requires a display name", async () => {
-    const fetchMock = stubFetchOnce(201, {});
+    const fetchMock = stubAuthFetch(201, {});
     render(<AuthForm mode="register" next="/" />);
     fillRegister(" ");
     fireEvent.click(screen.getByRole("button", { name: /Create my account/ }));
@@ -156,16 +196,8 @@ describe("AuthForm registration", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("explains duplicate accounts", async () => {
-    stubFetchOnce(409, { error: { code: "email_taken", message: "no" } });
-    render(<AuthForm mode="register" next="/" />);
-    fillRegister();
-    fireEvent.click(screen.getByRole("button", { name: /Create my account/ }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/already exists/));
-  });
-
-  it("uses server-provided message for other errors", async () => {
-    stubFetchOnce(400, { error: { code: "invalid_password", message: "password too weak" } });
+  it("uses server-provided message for password errors", async () => {
+    stubAuthFetch(400, { error: { code: "invalid_password", message: "password too weak" } });
     render(<AuthForm mode="register" next="/" />);
     fillRegister();
     fireEvent.click(screen.getByRole("button", { name: /Create my account/ }));
@@ -176,13 +208,5 @@ describe("AuthForm registration", () => {
     render(<AuthForm mode="register" next="/events/7" />);
     const link = screen.getByRole("link", { name: /Sign in/ });
     expect((link as HTMLAnchorElement).href).toContain("/signin");
-  });
-
-  it("falls back to home for unsafe next values", async () => {
-    stubFetchOnce(201, { user: { id: 1 }, csrf_token: "x" });
-    render(<AuthForm mode="register" next="https://evil.example.com" />);
-    fillRegister();
-    fireEvent.click(screen.getByRole("button", { name: /Create my account/ }));
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/"));
   });
 });

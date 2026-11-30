@@ -26,7 +26,11 @@ func (c *testClient) doRawJSON(method, path, body string, includeCSRF bool) apiR
 		c.t.Fatalf("build raw request: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if includeCSRF && c.csrf != "" {
+	// Pre-session endpoints are unreachable without the double-submit pair,
+	// so malformed-body tests for them carry a valid token automatically.
+	if strings.HasPrefix(path, "/api/v1/auth/") && method == http.MethodPost {
+		req.Header.Set("X-CSRF-Token", c.preCSRF())
+	} else if includeCSRF && c.csrf != "" {
 		req.Header.Set("X-CSRF-Token", c.csrf)
 	}
 
@@ -594,16 +598,47 @@ func coverageSessionCookie(t *testing.T, response apiResponse) string {
 	return ""
 }
 
+// directPreSessionPOST posts to a pre-session endpoint through the direct
+// harness with a manually constructed double-submit cookie/header pair.
+func (h *coverageDirectHarness) directPreSessionPOST(path string, body any) apiResponse {
+	h.t.Helper()
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		h.t.Fatalf("marshal direct pre-session body: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(encoded)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", "test-pre-session-token")
+	req.AddCookie(&http.Cookie{Name: "meetandeat_precsrf", Value: "test-pre-session-token"})
+	return h.execute(req)
+}
+
+// registerVerifyLogin creates an account, marks it verified directly in the
+// database, and signs in through the real login endpoint — the session-
+// creation path these coverage tests exercise.
+func (h *coverageDirectHarness) registerVerifyLogin(email, displayName string) apiResponse {
+	h.t.Helper()
+	registerResponse := h.directPreSessionPOST("/api/v1/auth/register", map[string]any{
+		"email":        email,
+		"password":     testPassword,
+		"display_name": displayName,
+	})
+	requireStatus(h.t, registerResponse, http.StatusCreated)
+	if _, err := h.database.Exec("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE email = ?", email); err != nil {
+		h.t.Fatalf("verify %s: %v", email, err)
+	}
+	loginResponse := h.directPreSessionPOST("/api/v1/auth/login", map[string]any{
+		"email":    email,
+		"password": testPassword,
+	})
+	requireStatus(h.t, loginResponse, http.StatusOK)
+	return loginResponse
+}
+
 func TestCoverageExpiredUnknownAndDisabledSessions(t *testing.T) {
 	h := newCoverageDirectHarness(t)
 
-	registerBody := map[string]any{
-		"email":        "expiring@example.com",
-		"password":     testPassword,
-		"display_name": "Expiring User",
-	}
-	registerResponse := h.doJSON(http.MethodPost, "/api/v1/auth/register", registerBody, nil)
-	requireStatus(t, registerResponse, http.StatusCreated)
+	registerResponse := h.registerVerifyLogin("expiring@example.com", "Expiring User")
 	cookie := coverageSessionCookie(t, registerResponse)
 
 	if _, err := h.database.Exec("UPDATE sessions SET expires_at = '2000-01-01 00:00:00'"); err != nil {
@@ -615,13 +650,7 @@ func TestCoverageExpiredUnknownAndDisabledSessions(t *testing.T) {
 	unknown := h.doJSON(http.MethodGet, "/api/v1/auth/me", nil, map[string]string{"Cookie": "meetandeat_session=not-a-real-session"})
 	requireAPIErrorMessage(t, unknown, http.StatusUnauthorized, "unauthenticated", "your sign-in has expired")
 
-	disabledRegister := map[string]any{
-		"email":        "disabled-session@example.com",
-		"password":     testPassword,
-		"display_name": "Disabled User",
-	}
-	disabledResponse := h.doJSON(http.MethodPost, "/api/v1/auth/register", disabledRegister, nil)
-	requireStatus(t, disabledResponse, http.StatusCreated)
+	disabledResponse := h.registerVerifyLogin("disabled-session@example.com", "Disabled User")
 	disabledCookie := coverageSessionCookie(t, disabledResponse)
 	if _, err := h.database.Exec("UPDATE users SET disabled = 1 WHERE email = 'disabled-session@example.com'"); err != nil {
 		t.Fatalf("disable user: %v", err)
@@ -632,21 +661,32 @@ func TestCoverageExpiredUnknownAndDisabledSessions(t *testing.T) {
 
 func TestCoverageSessionRequestMetadataFallbacks(t *testing.T) {
 	h := newCoverageDirectHarness(t)
-	body, err := json.Marshal(map[string]any{
+	if resp := h.directPreSessionPOST("/api/v1/auth/register", map[string]any{
 		"email":        "metadata@example.com",
 		"password":     testPassword,
 		"display_name": "Metadata User",
+	}); resp.Status != http.StatusCreated {
+		t.Fatalf("register metadata user: status %d", resp.Status)
+	}
+	if _, err := h.database.Exec("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE email = 'metadata@example.com'"); err != nil {
+		t.Fatalf("verify metadata user: %v", err)
+	}
+	body, err := json.Marshal(map[string]any{
+		"email":    "metadata@example.com",
+		"password": testPassword,
 	})
 	if err != nil {
-		t.Fatalf("marshal metadata registration: %v", err)
+		t.Fatalf("marshal metadata login: %v", err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(string(body)))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", "test-pre-session-token")
+	req.AddCookie(&http.Cookie{Name: "meetandeat_precsrf", Value: "test-pre-session-token"})
 	req.Header.Set("User-Agent", strings.Repeat("u", 301))
 	req.RemoteAddr = "not-a-host-port"
 
 	response := h.execute(req)
-	requireStatus(t, response, http.StatusCreated)
+	requireStatus(t, response, http.StatusOK)
 
 	var userAgent, ipAddress string
 	if err := h.database.QueryRow("SELECT user_agent, ip_address FROM sessions").Scan(&userAgent, &ipAddress); err != nil {

@@ -24,10 +24,10 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 	expiresAt := formatAuthSQLiteTime(session.ExpiresAt)
 	if session.CreatedAt.IsZero() {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO sessions
-			(id, user_id, csrf_token, expires_at, ip_address, user_agent)
-			VALUES (?, ?, ?, ?, ?, ?)`,
+			(id, user_id, csrf_token, expires_at, ip_address, user_agent, mfa_verified)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			session.ID, session.UserID, session.CSRFToken, expiresAt,
-			session.IPAddress, session.UserAgent)
+			session.IPAddress, session.UserAgent, session.MFAVerified)
 		if err != nil {
 			return fmt.Errorf("creating session: %w", err)
 		}
@@ -35,11 +35,11 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 	}
 
 	_, err := s.db.ExecContext(ctx, `INSERT INTO sessions
-		(id, user_id, csrf_token, created_at, expires_at, ip_address, user_agent)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		(id, user_id, csrf_token, created_at, expires_at, ip_address, user_agent, mfa_verified)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		session.ID, session.UserID, session.CSRFToken,
 		formatAuthSQLiteTime(session.CreatedAt), expiresAt,
-		session.IPAddress, session.UserAgent)
+		session.IPAddress, session.UserAgent, session.MFAVerified)
 	if err != nil {
 		return fmt.Errorf("creating session: %w", err)
 	}
@@ -49,7 +49,7 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 // SessionByID returns the session with the supplied token-hash ID.
 func (s *Store) SessionByID(ctx context.Context, id string) (Session, error) {
 	session, err := scanSession(s.db.QueryRowContext(ctx, `SELECT id, user_id, csrf_token,
-		created_at, expires_at, ip_address, user_agent
+		created_at, expires_at, ip_address, user_agent, mfa_verified
 		FROM sessions WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
@@ -100,6 +100,7 @@ func scanSession(scanner storeRowScanner) (Session, error) {
 		expiresAt any
 		ipAddress sql.NullString
 		userAgent sql.NullString
+		mfa       int64
 	)
 
 	err := scanner.Scan(
@@ -110,7 +111,9 @@ func scanSession(scanner storeRowScanner) (Session, error) {
 		&expiresAt,
 		&ipAddress,
 		&userAgent,
+		&mfa,
 	)
+	session.MFAVerified = mfa != 0
 	if err != nil {
 		return Session{}, err
 	}
@@ -130,4 +133,11 @@ func scanSession(scanner storeRowScanner) (Session, error) {
 		return Session{}, fmt.Errorf("scanning expires_at: %w", err)
 	}
 	return session, nil
+}
+
+// SetSessionMFAVerified marks a session as having completed the second-factor
+// ceremony. Called only after a successful passkey assertion or enrollment.
+func (s *Store) SetSessionMFAVerified(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE sessions SET mfa_verified = 1 WHERE id = ?", id)
+	return err
 }

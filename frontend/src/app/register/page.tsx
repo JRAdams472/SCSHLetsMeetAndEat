@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import AuthForm from "@/components/AuthForm";
+import { safeNextPath } from "@/lib/redirect";
+import { siteOrigin } from "@/lib/server-origin";
 
 export const metadata: Metadata = {
   title: "Create an account",
@@ -10,13 +12,6 @@ export const metadata: Metadata = {
 };
 
 export const dynamic = "force-dynamic";
-
-function safeNext(raw: string | undefined): string {
-  if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
-    return raw;
-  }
-  return "/";
-}
 
 export default async function RegisterPage({
   searchParams,
@@ -37,7 +32,7 @@ export default async function RegisterPage({
         </p>
         <div className="content-card auth-card">
           <Suspense fallback={null}>
-            <AuthForm mode="register" next={safeNext(next)} />
+            <AuthForm mode="register" next={safeNextPath(next, await siteOrigin())} />
           </Suspense>
         </div>
       </main>

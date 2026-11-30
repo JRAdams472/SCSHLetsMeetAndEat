@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { safeNextPath } from "@/lib/redirect";
+import { preSessionFetch } from "@/lib/precsrf";
 import { useState } from "react";
 
 /**
@@ -19,6 +21,7 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [registered, setRegistered] = useState(false);
 
   const isRegister = mode === "register";
 
@@ -29,11 +32,11 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
       if (response.status === 401 || code === "invalid_credentials") {
         return "That email and password combination did not match an account. Check both and try again.";
       }
-      if (response.status === 403) {
+      if (code === "account_disabled") {
         return "This account has been disabled. Please contact the club for help.";
       }
-      if (response.status === 409) {
-        return "An account with this email address already exists. Try signing in instead.";
+      if (code === "verification_required") {
+        return "Please verify your email address before signing in — open the verification link we emailed you. If email is not available, ask an organizer to confirm your identity.";
       }
       if (response.status === 429) {
         return "Too many attempts too quickly. Please wait a minute and try again.";
@@ -70,22 +73,48 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
       if (isRegister) {
         payload.display_name = displayName.trim();
       }
-      const response = await fetch(isRegister ? "/api/v1/auth/register" : "/api/v1/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const response = await preSessionFetch(
+        isRegister ? "/api/v1/auth/register" : "/api/v1/auth/login",
+        payload,
+      );
       if (!response.ok) {
         setError(await readError(response));
         setBusy(false);
         return;
       }
-      router.push(next.startsWith("/") ? next : "/");
+      if (isRegister) {
+        // Registration never creates a session: the member signs in next.
+        // The response is deliberately identical whether the address was
+        // available or already registered.
+        setRegistered(true);
+        setBusy(false);
+        return;
+      }
+      router.push(safeNextPath(next, window.location.origin));
       router.refresh();
     } catch {
       setError("The server could not be reached. Check your connection and try again.");
       setBusy(false);
     }
+  }
+
+  if (registered) {
+    return (
+      <div className="auth-form" role="status">
+        <h2 className="auth-success-title">Your account is ready</h2>
+        <p>
+          If this email address was available, your account has been created. Check your inbox for
+          a verification email — open the link in it once, then sign in.
+        </p>
+        <p>
+          If no verification email arrives, email delivery may be turned off on this site — ask an
+          organizer to confirm your identity in person instead.
+        </p>
+        <Link className="button button-primary" href={`/signin?next=${encodeURIComponent(next)}`}>
+          Continue to sign in
+        </Link>
+      </div>
+    );
   }
 
   return (
@@ -164,6 +193,8 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
           <>
             New to the club site?{" "}
             <Link href={`/register?next=${encodeURIComponent(next)}`}>Create an account</Link>
+            {" · "}
+            <Link href="/forgot-password">Forgot your password?</Link>
           </>
         )}
       </p>

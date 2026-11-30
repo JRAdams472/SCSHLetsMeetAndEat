@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import AuthForm from "@/components/AuthForm";
+import { safeNextPath } from "@/lib/redirect";
+import { siteOrigin } from "@/lib/server-origin";
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -11,12 +13,7 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-function safeNext(raw: string | undefined): string {
-  if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
-    return raw;
-  }
-  return "/";
-}
+
 
 export default async function SignInPage({
   searchParams,
@@ -36,7 +33,7 @@ export default async function SignInPage({
         </p>
         <div className="content-card auth-card">
           <Suspense fallback={null}>
-            <AuthForm mode="signin" next={safeNext(next)} />
+            <AuthForm mode="signin" next={safeNextPath(next, await siteOrigin())} />
           </Suspense>
         </div>
       </main>
