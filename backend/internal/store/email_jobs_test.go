@@ -265,3 +265,73 @@ func TestMarkEmailJobFailed(t *testing.T) {
 		t.Errorf("missing job error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestFailEmailJobAttemptRetriesThenFails(t *testing.T) {
+	s := newContentEmailTestStore(t)
+	job, err := s.CreateEmailJob(context.Background(), EmailJobInput{
+		ToAddress:   "member@example.com",
+		Subject:     "Reminder",
+		Body:        "body",
+		ScheduledAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if err := s.FailEmailJobAttempt(context.Background(), job.ID, "first failure", 2); err != nil {
+		t.Fatalf("first attempt: %v", err)
+	}
+	pending, err := s.ListEmailJobs(context.Background(), "pending", 0)
+	if err != nil {
+		t.Fatalf("list pending: %v", err)
+	}
+	if len(pending) != 1 || pending[0].Attempts != 1 {
+		t.Fatalf("expected one pending job with 1 attempt, got %+v", pending)
+	}
+
+	if err := s.FailEmailJobAttempt(context.Background(), job.ID, "second failure", 2); err != nil {
+		t.Fatalf("second attempt: %v", err)
+	}
+	failed, err := s.ListEmailJobs(context.Background(), "failed", 0)
+	if err != nil {
+		t.Fatalf("list failed: %v", err)
+	}
+	if len(failed) != 1 || failed[0].Attempts != 2 {
+		t.Fatalf("expected one failed job with 2 attempts, got %+v", failed)
+	}
+	if failed[0].LastError != "second failure" {
+		t.Fatalf("expected last error recorded, got %q", failed[0].LastError)
+	}
+}
+
+func TestCountEmailJobsByStatus(t *testing.T) {
+	s := newContentEmailTestStore(t)
+	counts, err := s.CountEmailJobsByStatus(context.Background())
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if counts["pending"] != 0 || counts["sent"] != 0 || counts["failed"] != 0 {
+		t.Fatalf("expected zero counts on empty store, got %+v", counts)
+	}
+
+	job, err := s.CreateEmailJob(context.Background(), EmailJobInput{
+		ToAddress:   "member@example.com",
+		Subject:     "Reminder",
+		Body:        "body",
+		ScheduledAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := s.MarkEmailJobSent(context.Background(), job.ID, time.Now()); err != nil {
+		t.Fatalf("mark sent: %v", err)
+	}
+
+	counts, err = s.CountEmailJobsByStatus(context.Background())
+	if err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if counts["sent"] != 1 {
+		t.Fatalf("expected 1 sent, got %+v", counts)
+	}
+}

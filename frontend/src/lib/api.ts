@@ -223,6 +223,26 @@ export async function fetchAdminEvent(id: string, cookieHeader?: string): Promis
   }
 }
 
+/** Email delivery status for the admin dashboard (admin only). */
+export interface EmailStatus {
+  enabled: boolean;
+  counts: Record<string, number>;
+}
+
+/** Fetches the reminder email delivery status. Returns null on failure so the
+ * dashboard can simply omit the card rather than erroring the whole page. */
+export async function fetchEmailStatus(cookieHeader: string): Promise<EmailStatus | null> {
+  try {
+    const response = await apiFetch("/api/v1/admin/email-status", cookieHeader);
+    if (!response.ok) {
+      return null;
+    }
+    return (await response.json()) as EmailStatus;
+  } catch {
+    return null;
+  }
+}
+
 /** The signup roster for one event with member names and emails (admin only). */
 export async function fetchAdminRoster(id: string, cookieHeader?: string): Promise<AdminRosterEntry[]> {
   if (!cookieHeader) {

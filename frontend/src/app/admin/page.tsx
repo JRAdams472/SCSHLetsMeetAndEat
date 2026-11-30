@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { fetchAdminEvents, publicationBadge } from "@/lib/api";
+import { fetchAdminEvents, fetchEmailStatus, publicationBadge } from "@/lib/api";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -25,7 +25,10 @@ function formatEventDay(eventDate: string): string {
  */
 export default async function AdminDashboard() {
   const cookieHeader = (await headers()).get("cookie") ?? "";
-  const events = await fetchAdminEvents(cookieHeader);
+  const [events, emailStatus] = await Promise.all([
+    fetchAdminEvents(cookieHeader),
+    fetchEmailStatus(cookieHeader),
+  ]);
   const upcoming = events
     .filter((event) => event.event_date >= new Date().toISOString().slice(0, 10))
     .sort((a, b) => a.event_date.localeCompare(b.event_date))
@@ -65,6 +68,54 @@ export default async function AdminDashboard() {
           </span>
         </Link>
       </div>
+
+      {emailStatus ? (
+        <section aria-labelledby="admin-email-heading" className="email-status-section">
+          <h2 id="admin-email-heading" className="section-title">
+            Email reminders
+          </h2>
+          <div className={`content-card email-status-card email-status-${emailStatus.enabled ? ((emailStatus.counts.failed ?? 0) > 0 ? "warning" : "on") : "off"}`}>
+            {emailStatus.enabled ? (
+              <>
+                <p className="email-status-headline">
+                  Reminder emails are <strong>turned on</strong>.
+                </p>
+                <p>
+                  Waiting to be sent: {emailStatus.counts.pending ?? 0} · Sent:{" "}
+                  {emailStatus.counts.sent ?? 0} · Could not be delivered:{" "}
+                  {emailStatus.counts.failed ?? 0}
+                </p>
+                {(emailStatus.counts.failed ?? 0) > 0 ? (
+                  <p className="email-status-warning-text">
+                    Some reminders could not be delivered. This often means the hosting
+                    provider blocks outbound email — check the SMTP settings, or turn email
+                    off with EMAIL_ENABLED=false if the host cannot send mail.
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <p className="email-status-headline">
+                  Reminder emails are <strong>turned off</strong>.
+                </p>
+                <p>
+                  Members are not receiving reminder emails. This is usually a deliberate
+                  choice when the hosting provider blocks outbound email. To turn reminders
+                  on, set EMAIL_ENABLED=true with working SMTP settings and restart the
+                  backend — the steps are in docs/operations.md.
+                </p>
+                {(emailStatus.counts.pending ?? 0) > 0 ? (
+                  <p>
+                    {emailStatus.counts.pending} reminder
+                    {emailStatus.counts.pending === 1 ? " is" : "s are"} queued and will be
+                    sent if email is turned on.
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
+        </section>
+      ) : null}
 
       <section aria-labelledby="admin-upcoming-heading">
         <h2 id="admin-upcoming-heading" className="section-title">

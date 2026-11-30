@@ -132,3 +132,22 @@ func (a *API) adminListEmailJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"email_jobs": jobs})
 }
+
+// adminEmailStatus reports whether reminder delivery is enabled and how the
+// queue stands, so administrators can tell at a glance whether reminders are
+// flowing or silently stuck — important on hosts where outbound SMTP is
+// blocked and email must be explicitly disabled or reconfigured.
+func (a *API) adminEmailStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireAdmin(w, r); !ok {
+		return
+	}
+	counts, err := a.store.CountEmailJobsByStatus(r.Context())
+	if err != nil {
+		storeError(w, err, "email status unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled": a.emailEnabled,
+		"counts":  counts,
+	})
+}

@@ -1436,3 +1436,35 @@ p {
     gap: 0.25rem 0.5rem;
   }
 }
+
+/* ---------- Email status card ---------- */
+
+.email-status-section {
+  margin-bottom: 2rem;
+}
+
+.email-status-card {
+  margin-top: 1rem;
+}
+
+.email-status-headline {
+  font-size: 1.1rem;
+  margin-bottom: 0.5rem;
+}
+
+.email-status-on .email-status-headline strong {
+  color: var(--ocean);
+}
+
+.email-status-off .email-status-headline strong {
+  color: var(--ink-soft);
+}
+
+.email-status-warning .email-status-headline strong {
+  color: var(--danger-ink);
+}
+
+.email-status-warning-text {
+  color: var(--danger-ink);
+  font-weight: 600;
+}

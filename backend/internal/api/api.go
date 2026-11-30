@@ -20,6 +20,7 @@ type API struct {
 	secureCookies       bool
 	bootstrapAdminEmail string
 	uploadsDir          string
+	emailEnabled        bool
 	sessionTTL          time.Duration
 	now                 func() time.Time
 }
@@ -38,6 +39,14 @@ func New(st *store.Store, secureCookies bool, bootstrapAdminEmail string, upload
 		sessionTTL:          14 * 24 * time.Hour,
 		now:                 time.Now,
 	}
+}
+
+// WithEmailEnabled records whether the reminder email worker is running, so
+// administrators can see delivery status on the dashboard. It returns the API
+// for chaining at construction time.
+func (a *API) WithEmailEnabled(enabled bool) *API {
+	a.emailEnabled = enabled
+	return a
 }
 
 // RegisterRoutes registers all API routes on mux.
@@ -66,6 +75,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/content", a.adminListContent)
 	mux.HandleFunc("PUT /api/v1/admin/content/{key}", a.adminUpsertContent)
 	mux.HandleFunc("GET /api/v1/admin/email-jobs", a.adminListEmailJobs)
+	mux.HandleFunc("GET /api/v1/admin/email-status", a.adminEmailStatus)
 	mux.HandleFunc("POST /api/v1/admin/uploads", a.createUpload)
 	mux.HandleFunc("POST /api/v1/admin/markdown-preview", a.previewMarkdown)
 	mux.HandleFunc("GET /api/v1/uploads/{name}", a.serveUpload)
