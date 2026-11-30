@@ -93,6 +93,33 @@ There is no web path to any privileged role. Registration always creates an
 ordinary member, and the application **refuses to start** if the retired
 `BOOTSTRAP_ADMIN_EMAIL` variable is still present in the environment.
 
+## Account verification and password recovery
+
+**Email verification.** New members receive a verification email when email
+delivery is enabled; sign-in is blocked until the address is verified. When
+email is disabled, verification happens in person instead: an administrator
+or the superuser opens Members in the admin area and uses **Confirm identity**
+on the member's row after verifying them face to face. This never marks the
+mailbox itself as verified — it records that the person is who they say they
+are, which is what sign-in requires when email cannot.
+
+**Password reset.** With email enabled, members use "Forgot your password?"
+on the sign-in page; the link works once and expires after one hour, and a
+successful reset signs out every device. When email is disabled — or the
+member simply cannot find the email — use operator-assisted recovery:
+
+1. Meet the member in person (or verify them another way you trust).
+2. In the admin area's Members page, press **Reset link** on their row.
+3. Copy the one-time link shown and hand it to the member directly — read it
+   out, write it down for them, or type it into their device together.
+4. The link works exactly once within 24 hours. Never send it through a
+   channel someone else might read.
+
+**Passkeys for administrators.** Admin and superuser accounts must set up a
+passkey (fingerprint, face, or device PIN) before the admin area opens, and
+verify it once per sign-in. They manage passkeys at **Account security**
+(`/account/security`). A privileged account cannot delete its last passkey.
+
 ### Roles
 
 | Role | What they can do |

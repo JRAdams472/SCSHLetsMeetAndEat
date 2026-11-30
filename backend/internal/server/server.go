@@ -41,17 +41,19 @@ func buildHandler(cfg config.Config, database *sql.DB) http.Handler {
 	mux.Handle("GET /api/v1/health", healthHandler)
 
 	if database != nil {
-		api.New(store.New(database), cfg.IsProduction(), cfg.UploadsDir).WithEmailEnabled(cfg.EmailEnabled).RegisterRoutes(mux)
+		api.New(store.New(database), cfg.IsProduction(), cfg.UploadsDir).WithEmailEnabled(cfg.EmailEnabled).WithPublicURL(cfg.PublicURL).RegisterRoutes(mux)
 	}
 
 	resolveClientIP := middleware.ResolveClientIP(middleware.TrustedProxies(cfg.TrustedProxies))
 	return middleware.SecurityHeaders(cfg.EnableHSTS)(
-		resolveClientIP(
-			middleware.NewRateLimiter(rateOrDefault(cfg.RateLimitGlobalRPS, 20), rateOrDefault(cfg.RateLimitGlobalBurst, 40)).Middleware(
-				middleware.APIRateLimits(
-					middleware.NewRateLimiter(rateOrDefault(cfg.RateLimitAuthRPS, 0.1), rateOrDefault(cfg.RateLimitAuthBurst, 5)),
-					middleware.NewRateLimiter(rateOrDefault(cfg.RateLimitMutationRPS, 1), rateOrDefault(cfg.RateLimitMutationBurst, 10)),
-				)(mux),
+		middleware.StateChangingHardening(
+			resolveClientIP(
+				middleware.NewRateLimiter(rateOrDefault(cfg.RateLimitGlobalRPS, 20), rateOrDefault(cfg.RateLimitGlobalBurst, 40)).Middleware(
+					middleware.APIRateLimits(
+						middleware.NewRateLimiter(rateOrDefault(cfg.RateLimitAuthRPS, 0.1), rateOrDefault(cfg.RateLimitAuthBurst, 5)),
+						middleware.NewRateLimiter(rateOrDefault(cfg.RateLimitMutationRPS, 1), rateOrDefault(cfg.RateLimitMutationBurst, 10)),
+					)(mux),
+				),
 			),
 		),
 	)

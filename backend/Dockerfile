@@ -3,7 +3,7 @@
 # ---------- Build stage ----------
 # Pure-Go SQLite driver (modernc.org/sqlite) means no CGO, no C toolchain,
 # and a fully static binary.
-FROM golang:1.24-alpine AS build
+FROM golang:1.26-alpine AS build
 
 WORKDIR /src
 

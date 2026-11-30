@@ -44,7 +44,16 @@ func TestNewHandlerWithDBRegistersDomainAPIRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, httptest.NewRequest(tt.method, tt.path, nil))
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			if tt.method == http.MethodPost {
+				// The request-hardening middleware rightly rejects POSTs
+				// without a JSON content type before routing; this test
+				// verifies routing itself, so send well-formed headers.
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("X-CSRF-Token", "route-test-token")
+				req.AddCookie(&http.Cookie{Name: "meetandeat_precsrf", Value: "route-test-token"})
+			}
+			handler.ServeHTTP(recorder, req)
 
 			if recorder.Code != tt.want {
 				t.Fatalf("%s %s status = %d, want %d (404 would mean the domain route was not registered)", tt.method, tt.path, recorder.Code, tt.want)

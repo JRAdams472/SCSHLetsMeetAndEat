@@ -16,7 +16,9 @@ func rawJSONRequestAdditional(t *testing.T, c *testClient, method, path, body st
 		t.Fatalf("build raw request: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if includeCSRF && c.csrf != "" {
+	if strings.HasPrefix(path, "/api/v1/auth/") && method == http.MethodPost {
+		req.Header.Set("X-CSRF-Token", c.preCSRF())
+	} else if includeCSRF && c.csrf != "" {
 		req.Header.Set("X-CSRF-Token", c.csrf)
 	}
 	resp, err := c.http.Do(req)

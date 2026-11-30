@@ -52,6 +52,10 @@ type Config struct {
 	// Defaults to false: many VPS providers block outbound SMTP ports, so
 	// email is opt-in and the site works fully without it. Env: EMAIL_ENABLED.
 	EmailEnabled bool
+
+	// PublicURL is the externally visible site address used to build links in
+	// verification and recovery emails.
+	PublicURL string
 	// SMTPHost, SMTPPort, SMTPUsername, SMTPPassword, SMTPFrom and SMTPTLSMode
 	// configure delivery. TLS mode is none | starttls | tls.
 	// Env: SMTP_HOST, SMTP_PORT (default 587), SMTP_USERNAME, SMTP_PASSWORD,
@@ -115,6 +119,7 @@ func Load() Config {
 	if v, ok := lookupBool("EMAIL_ENABLED"); ok {
 		cfg.EmailEnabled = v
 	}
+	cfg.PublicURL = getenv("PUBLIC_URL", "http://localhost:13000")
 	cfg.SMTPHost = os.Getenv("SMTP_HOST")
 	cfg.SMTPPort = getenv("SMTP_PORT", "587")
 	cfg.SMTPUsername = os.Getenv("SMTP_USERNAME")

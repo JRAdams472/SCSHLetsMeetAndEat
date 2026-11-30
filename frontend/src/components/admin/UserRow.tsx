@@ -99,6 +99,47 @@ export default function UserRow({ user, csrfToken, currentUserId, currentUserRol
     );
   }
 
+  // Operator-assisted account recovery (documented for email-off sites):
+  // confirm identity in person, or issue a one-time reset link to hand to
+  // the member directly.
+  const [resetLink, setResetLink] = useState<string | null>(null);
+  const [attested, setAttested] = useState(false);
+  const viewerIsOperator = canAdminister(currentUserRole);
+  const canOperate = viewerIsOperator && !isSelf;
+
+  function attestIdentity() {
+    return run(async () => {
+      const ok = await callApi(`/api/v1/admin/users/${user.id}/attest`, "POST", { method: "in-person" });
+      if (ok) {
+        setAttested(true);
+      }
+      return ok;
+    });
+  }
+
+  function issueResetLink() {
+    return run(async () => {
+      try {
+        const response = await fetch(`/api/v1/admin/users/${user.id}/reset-link`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+          body: "{}",
+        });
+        if (!response.ok) {
+          return false;
+        }
+        const body = (await response.json()) as { reset_url?: string };
+        if (!body.reset_url) {
+          return false;
+        }
+        setResetLink(body.reset_url);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  }
+
   return (
     <tr className={user.disabled ? "user-row-disabled" : undefined}>
       <td>
@@ -118,6 +159,28 @@ export default function UserRow({ user, csrfToken, currentUserId, currentUserRol
       </td>
       <td className="user-row-actions">
         {isSelf ? <span className="form-help">This is your own account</span> : null}
+        {canOperate && !targetIsPrivileged ? (
+          <span className="operator-tools">
+            {attested ? (
+              <span className="form-help">Identity confirmed in person</span>
+            ) : (
+              <button type="button" className="button button-small" disabled={busy} onClick={() => void attestIdentity()}>
+                Confirm identity
+              </button>
+            )}
+            <button type="button" className="button button-small" disabled={busy} onClick={() => void issueResetLink()}>
+              Reset link
+            </button>
+            {resetLink ? (
+              <span className="operator-reset-link">
+                <label htmlFor={`reset-link-${user.id}`} className="form-help">
+                  One-time reset link — copy it and hand it to the member. It works once, within 24 hours.
+                </label>
+                <input id={`reset-link-${user.id}`} type="text" readOnly value={resetLink} onFocus={(e) => e.target.select()} />
+              </span>
+            ) : null}
+          </span>
+        ) : null}
 
         {state === "confirming-promote" ? (
           <div className="disable-confirm role-confirm">

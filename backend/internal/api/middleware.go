@@ -48,12 +48,20 @@ func (a *API) authenticate(w http.ResponseWriter, r *http.Request) (store.User, 
 // for endpoints; use store.CanAdminister everywhere instead of comparing
 // against literal role strings.
 func (a *API) requireAdmin(w http.ResponseWriter, r *http.Request) (store.User, bool) {
-	user, _, ok := a.authenticate(w, r)
+	user, session, ok := a.authenticate(w, r)
 	if !ok {
 		return store.User{}, false
 	}
 	if !store.CanAdminister(user.Role) {
 		writeError(w, http.StatusForbidden, "forbidden", "administrator access is required")
+		return store.User{}, false
+	}
+	// Privileged access requires the second factor on this session. A
+	// password-only session — even for a genuine administrator — cannot use
+	// any admin endpoint; enrollment itself is not an admin endpoint, so a
+	// brand-new privileged account can still set up its first passkey.
+	if !session.MFAVerified {
+		writeError(w, http.StatusForbidden, "mfa_required", "verify your passkey to use the admin area")
 		return store.User{}, false
 	}
 	return user, true

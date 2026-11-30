@@ -265,32 +265,97 @@ func requireJSONKeys(t *testing.T, response apiResponse, path string, keys ...st
 	}
 }
 
+// preCSRF fetches the double-submit token pair required on the
+// pre-session authentication forms. The cookie lands in the jar
+// automatically; the returned token must be sent as the X-CSRF-Token header.
+func (c *testClient) preCSRF() string {
+	c.t.Helper()
+	response := c.doJSON(http.MethodGet, "/api/v1/auth/csrf-token", nil, false)
+	requireStatus(c.t, response, http.StatusOK)
+	var body struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	response.decode(c.t, &body)
+	if body.CSRFToken == "" {
+		c.t.Fatalf("csrf-token endpoint returned no token")
+	}
+	return body.CSRFToken
+}
+
+// doPreSessionPOST posts to a pre-session endpoint with the double-submit
+// token the endpoint requires.
+func (c *testClient) doPreSessionPOST(path string, body any) apiResponse {
+	c.t.Helper()
+	token := c.preCSRF()
+
+	var reader io.Reader
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		c.t.Fatalf("marshal request body: %v", err)
+	}
+	reader = bytes.NewReader(encoded)
+
+	req, err := http.NewRequest(http.MethodPost, c.base+path, reader)
+	if err != nil {
+		c.t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", token)
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("POST %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	responseBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		c.t.Fatalf("read response body: %v", err)
+	}
+	return apiResponse{Status: resp.StatusCode, Header: resp.Header.Clone(), Body: responseBody}
+}
+
 func (c *testClient) register(email, password, displayName string) (apiResponse, authEnvelope) {
 	c.t.Helper()
-	response := c.doJSON(http.MethodPost, "/api/v1/auth/register", map[string]any{
+	// Registration never creates a session anymore: the response is the
+	// generic anti-enumeration message, so the envelope is always empty.
+	response := c.doPreSessionPOST("/api/v1/auth/register", map[string]any{
 		"email":        email,
 		"password":     password,
 		"display_name": displayName,
-	}, false)
-	var auth authEnvelope
-	if response.Status >= 200 && response.Status < 300 {
-		response.decode(c.t, &auth)
-		c.csrf = auth.CSRFToken
-		c.userID = auth.User.ID
-		c.role = auth.User.Role
-		c.email = auth.User.Email
-	}
-	return response, auth
+	})
+	return response, authEnvelope{}
 }
 
 func (c *testClient) mustRegister(email, displayName string) authEnvelope {
 	c.t.Helper()
-	response, auth := c.register(email, testPassword, displayName)
+	response, _ := c.register(email, testPassword, displayName)
 	requireStatus(c.t, response, http.StatusCreated)
-	if auth.CSRFToken == "" {
-		c.t.Fatalf("registration for %s did not return a CSRF token", email)
+	c.harness.verifyEmailForTest(email)
+	return c.mustLogin(email, testPassword)
+}
+
+// verifyEmailForTest marks the address verified directly in the store. Test
+// setup uses this because sign-in requires verification and the real path is
+// the emailed link — the token-flow tests exercise that path explicitly.
+func (h *harness) verifyEmailForTest(email string) {
+	h.t.Helper()
+	user, err := h.store.UserByEmail(context.Background(), email)
+	if err != nil {
+		h.t.Fatalf("lookup user %s for verification: %v", email, err)
 	}
-	return auth
+	if err := h.store.MarkEmailVerified(context.Background(), user.ID); err != nil {
+		h.t.Fatalf("verify email for %s: %v", email, err)
+	}
+}
+
+// elevateMFA marks every session of the user second-factor verified, standing
+// in for a completed passkey ceremony in test setup. The MFA-gate tests use
+// the raw login helper instead, which performs no elevation.
+func (h *harness) elevateMFA(userID int64) {
+	h.t.Helper()
+	if _, err := h.store.DB().Exec("UPDATE sessions SET mfa_verified = 1 WHERE user_id = ?", userID); err != nil {
+		h.t.Fatalf("elevate mfa for user %d: %v", userID, err)
+	}
 }
 
 // setRole promotes or demotes a user directly in the store. Test setup uses
@@ -324,10 +389,10 @@ func (c *testClient) mustRegisterSuperuser(email, displayName string) authEnvelo
 
 func (c *testClient) login(email, password string) (apiResponse, authEnvelope) {
 	c.t.Helper()
-	response := c.doJSON(http.MethodPost, "/api/v1/auth/login", map[string]any{
+	response := c.doPreSessionPOST("/api/v1/auth/login", map[string]any{
 		"email":    email,
 		"password": password,
-	}, false)
+	})
 	var auth authEnvelope
 	if response.Status >= 200 && response.Status < 300 {
 		response.decode(c.t, &auth)
@@ -343,6 +408,7 @@ func (c *testClient) mustLogin(email, password string) authEnvelope {
 	c.t.Helper()
 	response, auth := c.login(email, password)
 	requireStatus(c.t, response, http.StatusOK)
+	c.harness.elevateMFA(auth.User.ID)
 	return auth
 }
 
@@ -445,29 +511,29 @@ func TestAuthRegistrationLoginSessionLogoutAndCSRF(t *testing.T) {
 	h := newHarness(t)
 
 	admin := h.client()
-	adminResponse, adminAuth := admin.register("ADMIN@example.com ", testPassword, "Site Admin")
+	adminResponse, _ := admin.register("ADMIN@example.com ", testPassword, "Site Admin")
 	requireStatus(t, adminResponse, http.StatusCreated)
+	// Registration is generic and session-less: no cookie, no user payload,
+	// and the same body whether or not the address already exists.
+	if setCookies := adminResponse.Header.Values("Set-Cookie"); strings.Contains(strings.Join(setCookies, ";"), "meetandeat_session=") {
+		t.Fatalf("registration must not set a session cookie: %v", setCookies)
+	}
 	// Regression guard for the removed bootstrap path: registering the
 	// former BOOTSTRAP_ADMIN_EMAIL address must never grant a privileged role.
-	if adminAuth.User.Role != "member" {
-		t.Fatalf("first user role = %q, want member (no bootstrap privilege)", adminAuth.User.Role)
+	registered, err := h.store.UserByEmail(context.Background(), bootstrapAdminEmail)
+	if err != nil {
+		t.Fatalf("registered user not found: %v", err)
 	}
-	if adminAuth.User.Email != bootstrapAdminEmail {
-		t.Fatalf("normalized bootstrap email = %q, want %q", adminAuth.User.Email, bootstrapAdminEmail)
-	}
-	if adminAuth.CSRFToken == "" {
-		t.Fatal("registration response omitted csrf_token")
-	}
-	if adminAuth.ExpiresAt.IsZero() {
-		t.Fatal("registration response omitted expires_at")
-	}
-	if setCookies := adminResponse.Header.Values("Set-Cookie"); !strings.Contains(strings.Join(setCookies, ";"), "meetandeat_session=") {
-		t.Fatalf("registration did not set meetandeat_session cookie: %v", setCookies)
+	if registered.Role != "member" {
+		t.Fatalf("first user role = %q, want member (no bootstrap privilege)", registered.Role)
 	}
 
 	duplicate := h.client()
 	duplicateResponse, _ := duplicate.register(bootstrapAdminEmail, testPassword, "Duplicate")
-	requireStatus(t, duplicateResponse, http.StatusConflict)
+	requireStatus(t, duplicateResponse, http.StatusCreated)
+	if string(duplicateResponse.Body) != string(adminResponse.Body) {
+		t.Fatalf("duplicate registration body differs, enumeration leak. new: %s dup: %s", adminResponse.Body, duplicateResponse.Body)
+	}
 
 	shortPassword := h.client()
 	shortResponse, _ := shortPassword.register("short@example.com", "short1234", "Short Password")

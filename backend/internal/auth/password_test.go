@@ -37,9 +37,13 @@ func TestHashPasswordTooLong(t *testing.T) {
 }
 
 func TestHashPasswordBoundary(t *testing.T) {
-	// Exactly 10 chars: valid.
-	if _, err := HashPassword(strings.Repeat("x", 10)); err != nil {
-		t.Fatalf("10-char password should be valid: %v", err)
+	// Exactly 12 chars: valid.
+	if _, err := HashPassword(strings.Repeat("x", 12)); err != nil {
+		t.Fatalf("12-char password should be valid: %v", err)
+	}
+	// Exactly 11 chars: invalid.
+	if _, err := HashPassword(strings.Repeat("x", 11)); err != ErrPasswordTooShort {
+		t.Fatalf("11-char password should be too short, got %v", err)
 	}
 	// Exactly 72 bytes: valid.
 	if _, err := HashPassword(strings.Repeat("x", 72)); err != nil {
@@ -73,5 +77,24 @@ func TestHashPasswordUniquePerCall(t *testing.T) {
 	h2, _ := HashPassword(pw)
 	if h1 == h2 {
 		t.Fatal("bcrypt salts should make hashes unique")
+	}
+}
+
+func TestBreachedPasswordsRefused(t *testing.T) {
+	// Entries from the offline corpus must be refused regardless of length.
+	// "password123456" satisfies the length rule yet is publicly leaked.
+	for _, pw := range []string{"unbelievable", "scandinavian", "Unbelievable"} {
+		if _, err := HashPassword(pw); err != ErrPasswordBreached {
+			t.Errorf("password %q: expected ErrPasswordBreached, got %v", pw, err)
+		}
+	}
+}
+
+func TestBreachedLookupCaseInsensitive(t *testing.T) {
+	if !IsBreachedPassword("PASSWORD") {
+		t.Error("PASSWORD (uppercase) must match the leaked lowercase entry")
+	}
+	if IsBreachedPassword("correct horse battery") {
+		t.Error("a strong unique phrase must not be flagged")
 	}
 }
