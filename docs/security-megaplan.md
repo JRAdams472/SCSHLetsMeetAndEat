@@ -22,6 +22,30 @@ Caddy HTTPS production overlay. The review found these remaining risks:
 | Deployment footguns | Development Compose exposes API/Mailpit; production depends on correct environment selection | 4 |
 | Release confidence | No complete production-like security acceptance exercise | 5 |
 
+### Follow-up review findings (added after code review of this plan)
+
+| # | Exploit or gap | Evidence | Phase |
+| --- | --- | --- | --- |
+| F1 | **Open redirect after sign-in (launch blocker).** `safeNext` accepts values starting `/` but not `//`; `/\evil.example` and `/<TAB>/evil.example` pass and resolve to `https://evil.example/`. A crafted link sends residents to a look-alike login page after a real sign-in. | Reproduced with the WHATWG URL parser; full browser redirect not yet clicked through | 2 |
+| F2 | **Site-wide self-throttling (launch blocker).** Server-side page renders call the backend without the visitor IP, so all visitors share the frontend container's 20 req/s global bucket; ordinary traffic or a small flood makes pages show no events and treat members as signed out. | From code (`frontend/src/lib/api.ts`); not load-tested | 3 |
+| F3 | Unbounded request bodies: the Next.js proxy buffers the whole body before backend limits apply and Caddy sets no limit, so one large unauthenticated POST can exhaust frontend memory. | From code | 3 |
+| F4 | Client-chosen `X-Forwarded-For`: the proxy copies the visitor's header and the backend trusts the leftmost entry, so direct frontend access (base Compose) allows unlimited password guesses. | From code; Caddy likely overwrites in production | 3 |
+| F5 | Login/registration CSRF: no CSRF token, Origin check, or JSON content-type requirement; a cross-site `text/plain` form can produce valid JSON and sign a resident into an attacker's account. | From code | 2 |
+| F6 | Account enumeration: duplicate-email registration message, disabled status disclosed before the password check, and faster responses for unknown emails (no bcrypt). | From code | 2 |
+| F7 | bcrypt CPU exhaustion: slow hashing per attempt, compounded by F4. | From code | 3 |
+| F8 | Weak/breached passwords: backend minimum 10 while UI says 12; no breached-password check. | From code | 2 |
+| F9 | Proxy drops backend security/caching headers: `nosniff`/CSP on uploads lost; personal-data API responses (`/auth/me`, rosters, members) never marked `no-store`. | From code | 4 |
+| F10 | Clickjacking: Next.js HTML has no frame-ancestors / X-Frame-Options protection. | Local response headers | 4 |
+| F11 | Role checks hard-coded to the string `admin` in the API, signup cancellation, admin layout, and header; adding `superuser` invites missed or inconsistent checks. | From code | 1 |
+| F12 | Privacy/retention: no account deletion, sent reminder bodies kept forever, session IP/user agent retained, host contact public on event pages. | From code | 4 |
+| F13 | Visitor tracking via Markdown: external image URLs reveal visitor IPs to third-party hosts. | From code | 4 |
+| F14 | Supply chain: CI actions and base images pinned to tags, not digests/SHAs; no automated dependency audit/update. | From config | 4 |
+| F15 | Session sprawl: unlimited concurrent sessions; logout ends only the current one. | From code | 3 |
+
+Checked and not adding: members cannot cancel others' signups; hidden or
+scheduled events reject signups; capacity is enforced transactionally; upload
+names are random and pattern-checked.
+
 No evidence of a password leak was found. Password hashes are not encryption:
 offline guessing remains possible if the database or a backup is stolen.
 
@@ -94,6 +118,11 @@ planning document.
   self-demotion/disable through the web, and revoke sessions on role change.
 - Document first install, existing-install migration, offboarding, and
   recovery. Prove against a fresh target-style volume before public exposure.
+- (F11) Replace every hard-coded `role == "admin"` comparison (API
+  `requireAdmin`, signup cancellation, admin layout, header, user list) with
+  one shared capability check per side (Go and TypeScript). Add a route-by-role
+  test matrix covering anonymous, member, admin, superuser, and disabled users
+  for every endpoint and admin page.
 
 Acceptance: public registration of the former bootstrap email yields
 `member`; an admin cannot promote themselves or another user by calling the
@@ -101,7 +130,8 @@ API directly; a superuser can promote and demote a member only after an
 operator-recorded identity attestation; old
 sessions lose their previous privileges; zero or multiple bootstrap attempts
 cannot silently create a superuser; existing data and admin access survive
-migration. Exercise both desktop and phone admin UI.
+migration; the role matrix passes with no route relying on a literal role
+string outside the shared check. Exercise both desktop and phone admin UI.
 
 ### Phase 2 - Account ownership, recovery, and elevated sign-in (MPE-336)
 
@@ -119,11 +149,34 @@ migration. Exercise both desktop and phone admin UI.
   whether new member registration is invite-only or verified by an operator.
   Never label an unverified address as verified. Optional member MFA can
   come later if usability testing supports it.
+- (F1, launch blocker) Replace the prefix-only `safeNext` checks on sign-in,
+  register, and `AuthForm` with one shared validator that parses the URL
+  against the site origin, requires the same origin and a path, and rejects
+  backslashes, control characters (tab/CR/LF), encoded variants, and
+  scheme-relative forms. Validate on the server and again before
+  `router.push`.
+- (F5) Require `Content-Type: application/json` and a same-origin
+  `Origin`/`Sec-Fetch-Site` on every state-changing request, including login
+  and registration, and add a pre-session CSRF token for those two forms.
+- (F6) Return identical responses and similar timing for unknown, existing,
+  and disabled accounts: run a dummy bcrypt comparison when the user is
+  missing, reveal disabled status only after a correct password, and make
+  registration of an existing email respond generically (verification email
+  or operator flow decides the rest).
+- (F8) Make the frontend and backend password minimum identical, and check
+  new and changed passwords against a free, offline breached-password list
+  (no paid service or third-party API carrying password material). Review
+  bcrypt cost against measured login latency.
 
 Acceptance: unverified members cannot become admins; unverified/reset tokens
 do not grant access; failed SMTP never blocks existing sign-in; admin login
 and role changes require MFA; recovery works with SMTP on and off without
-exposing account existence or putting secrets in logs.
+exposing account existence or putting secrets in logs. Redirect tests cover
+`/\host`, `/<TAB>/host`, `/%5Chost`, `//host`, absolute URLs, and
+`javascript:` and all land on the site; cross-site `text/plain` and
+form-encoded login/register posts are rejected; registration, login, and
+disabled-account responses are indistinguishable in body and approximate
+timing; a breached sample password is refused with plain-language guidance.
 
 ### Phase 3 - Abuse controls and session hygiene (MPE-337)
 
@@ -136,11 +189,36 @@ exposing account existence or putting secrets in logs.
   reauthentication for sensitive actions, session inventory/revocation,
   expired-session cleanup, and alerting on repeated failures without
   logging credentials. Check logout and password-change invalidation.
+- (F2, launch blocker) Stop server-side renders from sharing one backend rate
+  limit bucket: forward the visitor's resolved IP from trusted server code
+  (never the raw client header) or exempt authenticated internal calls by a
+  network-scoped mechanism, and add edge rate limiting at Caddy. Pages must
+  degrade honestly (a clear "try again" message) rather than silently
+  showing no events or signing members out when the backend throttles.
+- (F3) Enforce request body limits at Caddy (`request_body max_size`) and
+  in the Next.js proxy before buffering (reject on `Content-Length` and stop
+  reading past the cap), matching the backend's 1 MB JSON / ~6 MB upload
+  limits.
+- (F4) Have Caddy set a single canonical client-IP header, discard
+  visitor-supplied `X-Forwarded-For`/`X-Real-IP` in the Next.js proxy, and
+  have the backend take the rightmost untrusted hop from known proxies
+  instead of the leftmost entry. Treat direct frontend exposure as
+  unsupported in production.
+- (F7) Cap concurrent bcrypt verifications (bounded worker semaphore with a
+  fast 429/503 when saturated) so password checks cannot exhaust CPU.
+- (F15) Cap concurrent sessions per account, offer "sign out everywhere",
+  and show active sessions to the account holder in plain language.
 
 Acceptance: changing source IPs or account names cannot bypass practical
 throttles indefinitely or grow memory without bound; spoofed headers cannot
 select an arbitrary rate-limit key; privileged sessions expire/revoke as
-specified. Exercise failure and concurrency cases, not only happy paths.
+specified. A load test at well above expected club traffic (at least 10x the
+current 20 req/s global limit across many simulated visitors) keeps pages
+rendering events and session state; an oversized body is rejected at Caddy and
+the proxy without memory growth; forged XFF through the frontend cannot
+change the backend's rate-limit key; a login flood cannot push backend CPU to
+saturation; sign-out-everywhere revokes every session. Exercise failure and
+concurrency cases, not only happy paths.
 
 ### Phase 4 - Data, browser, and production perimeter (MPE-338)
 
@@ -157,16 +235,42 @@ specified. Exercise failure and concurrency cases, not only happy paths.
   Mailpit/API ports are published. Prefer loopback-only development ports.
   Document firewall rules, patch cadence, secret rotation, and what the
   currently unused `SESSION_SECRET` does (or remove it).
+- (F9) Define an explicit response-header allowlist in the Next.js proxy so
+  backend security headers (`X-Content-Type-Options`, upload CSP,
+  `Cache-Control`, `Retry-After`) survive the hop; mark every personal-data
+  API response (`/auth/me`, `/me/*`, `/admin/*`) `Cache-Control: no-store`.
+- (F10) Send `frame-ancestors 'none'` (and `X-Frame-Options: DENY` for older
+  browsers) on all Next.js HTML through Next headers config and Caddy.
+- (F12) Add account deletion (self-service request plus admin/superuser
+  action) with defined handling of past signups; set retention for sent
+  reminder emails, session IP/user agent, and audit records; review whether
+  host contact details should be public or members-only.
+- (F13) Restrict Markdown images to site uploads (or proxy/allowlist external
+  hosts) so viewing an event does not disclose visitor IPs to third parties.
+- (F14) Pin GitHub Actions to commit SHAs and Docker base images to digests,
+  add automated dependency update PRs plus `npm audit`/`govulncheck` in CI,
+  all with free tooling.
 
 Acceptance: a production-like Compose config exposes only Caddy's public
 80/443 endpoints, serves HTTPS with secure cookies and a measured CSP, and
 refuses unsafe startup; a backup is encrypted at rest and successfully
 restored to an isolated test environment without publishing resident data.
+Uploaded images keep `nosniff` and their CSP through the proxy; personal-data
+API responses are `no-store`; every HTML page refuses framing; an account
+deletion removes or anonymizes personal data per the documented policy;
+external Markdown images are blocked or proxied; CI fails on known-vulnerable
+dependencies and uses pinned actions/images.
 
 ### Phase 5 - Security verification and launch sign-off (MPE-339)
 
 - Threat-model registration, recovery, superuser provisioning, privilege
-  changes, stolen backups, proxy spoofing, XSS, CSRF, and SMTP-off behavior.
+  changes, stolen backups, proxy spoofing, XSS, CSRF, and SMTP-off behavior,
+  plus open redirects, login CSRF, account enumeration, resource exhaustion
+  (shared render bucket, oversized bodies, bcrypt CPU), header loss through
+  the proxy, clickjacking, third-party tracking, and supply chain.
+- Keep a regression test for every finding F1-F15 and re-run the follow-up
+  review against the final code; record any finding accepted rather than
+  fixed, with owner and rationale.
 - Add automated negative tests at API and UI boundaries, dependency and
   secret scans, a production-like Docker smoke run, and real Playwright
   proof for changed screens (desktop and phone). Go and frontend coverage
@@ -198,6 +302,10 @@ penetration test or prove the live VPS configuration.
       revoke sessions after an incident.
 - [ ] SMTP-on and SMTP-off account flows pass; disabled reminders do not
       strand residents during sign-in or recovery.
+- [ ] Launch blockers F1 (open redirect) and F2 (shared render rate limit)
+      are fixed and verified on the actual deployment.
+- [ ] Every follow-up finding F1-F15 is fixed with a regression test or
+      explicitly accepted by the owner with rationale.
 
 ## Tracking
 
