@@ -46,6 +46,11 @@ Confirmed capability direction:
 - Events and content support images and links.
 - New entries use a template with an image banner and text below.
 - Admin can disable users.
+- Before public launch, a locally provisioned superuser is the only role that
+  can grant or remove administrator status. Public registration never creates
+  privileged accounts; existing admins retain CMS access but cannot assign roles.
+- Account verification, recovery with email disabled, privileged MFA, and
+  encrypted backups are planned security gates, not currently shipped features.
 
 Confirmed technical constraints:
 
@@ -61,7 +66,8 @@ Undecided product facts:
 - Production hosting and SMTP provider.
 - Exact email reminder schedule.
 - Whether images are primarily uploaded files, external URLs, or both.
-- Final account recovery/password reset flow.
+- Exact SMTP-off account verification and recovery procedure (must never
+  silently treat an unverified email address as owned).
 
 ## Brand Commitments
 

@@ -1,5 +1,9 @@
 # MeetAndEat MVP Megaplan
 
+Post-MVP public-launch account and data security work is tracked separately
+in `docs/security-megaplan.md` (MPE-334). In particular, the existing
+email-based admin bootstrap must be removed before public registration.
+
 ## Product
 
 **Lets Meet & Eat** is a CMS-style group website for the Sun City Shadow Hills club. It helps residents discover dining events, understand event details, sign up themselves and guests, and receive reminders. Administrators need a simple CMS for publishing and managing events without technical help.
@@ -64,9 +68,11 @@ As an admin, I want to publish an event without making it live on the site until
 - `backend/`: Go HTTP API using lightweight open-source libraries.
 - SQLite database stored in a Docker volume; schema migrations run from Go at startup or through a small migration command.
 - Mailpit in Docker Compose for local email capture; production email uses standard SMTP environment variables.
-- Cookie-based session authentication using signed, expiring server-side sessions.
+- Cookie-based session authentication using random tokens hashed in the database
+  and expiring server-side sessions (tokens are not signed by `SESSION_SECRET`).
 - Markdown rendered server-side or in a controlled client component with sanitization before HTML display.
-- Role-based access control with `admin` and `member` roles.
+- The MVP has `admin` and `member` roles. A post-MVP `superuser` role with
+  exclusive admin appointment and offline provisioning is planned in MPE-334.
 - Rate limiting on authentication, signup, and admin mutation endpoints.
 - Security headers, CSRF protection for mutating cookie-authenticated requests, input validation, output encoding, parameterized SQL, secure cookies, and least-privilege API access.
 
@@ -221,7 +227,8 @@ Final dependency choices should favor small APIs, active maintenance, Docker fri
 
 ## Open decisions
 
-- Whether email sign-in uses password-based accounts, email magic links, or both. MVP recommendation: password-based email sign-in for simplicity, with reset deferred unless required.
+- Password-based email sign-in shipped in the MVP. Account verification,
+  password recovery, and privileged MFA are release gates in MPE-334.
 - Whether event images are uploads stored locally or external image URLs. MVP recommendation: support both local upload storage in a Docker volume and external URLs if simple.
 - Production host and SMTP provider.
 - Exact reminder timing. MVP recommendation: 3 days before and morning-of, configurable by environment.
