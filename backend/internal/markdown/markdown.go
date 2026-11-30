@@ -101,4 +101,3 @@ func isSameOriginImage(img *html.Node) bool {
 	}
 	return false
 }
-
