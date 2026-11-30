@@ -28,6 +28,6 @@
     "eslint-config-next": "16.4.6",
     "jsdom": "26.1.0",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.1.2"
   }
 }
