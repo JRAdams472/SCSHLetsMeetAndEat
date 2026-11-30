@@ -170,15 +170,21 @@ func (h *harness) client() *testClient {
 	if err != nil {
 		h.t.Fatalf("create cookie jar: %v", err)
 	}
+	base := strings.Replace(h.server.URL, "127.0.0.1", "localhost", 1)
 	return &testClient{
 		t:       h.t,
 		harness: h,
-		base:    h.server.URL,
+		base:    base,
 		http:    &http.Client{Jar: jar},
 	}
 }
 
 func (c *testClient) doJSON(method, path string, body any, includeCSRF bool) apiResponse {
+	c.t.Helper()
+	return c.doJSONWithHeaders(method, path, body, includeCSRF, nil)
+}
+
+func (c *testClient) doJSONWithHeaders(method, path string, body any, includeCSRF bool, headers map[string]string) apiResponse {
 	c.t.Helper()
 
 	var reader io.Reader
@@ -199,6 +205,9 @@ func (c *testClient) doJSON(method, path string, body any, includeCSRF bool) api
 	}
 	if includeCSRF && c.csrf != "" {
 		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
 	}
 
 	resp, err := c.http.Do(req)
