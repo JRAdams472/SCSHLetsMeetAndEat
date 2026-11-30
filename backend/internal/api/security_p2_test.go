@@ -346,7 +346,7 @@ func TestMembersNeverNeedMFA(t *testing.T) {
 // --- Promotion gate: unverified members cannot become administrators ---
 
 func TestPromotionRequiresVerifiedEmailWhenEmailEnabled(t *testing.T) {
-	h := newHarness(t)
+	h := newHarnessWithEmail(t, true)
 	superuser := h.client()
 	superuser.mustRegisterSuperuser("super@example.com", "Super")
 
@@ -358,10 +358,22 @@ func TestPromotionRequiresVerifiedEmailWhenEmailEnabled(t *testing.T) {
 		t.Fatalf("lookup: %v", err)
 	}
 
-	// The harness API runs with email disabled; the gate only bites when
-	// email is enabled, so this test verifies the email-disabled path allows
-	// promotion with attestation...
+	// Email enabled in this harness: the unverified member CANNOT be
+	// promoted even with a valid attestation.
 	promote := superuser.doJSON(http.MethodPost, adminUserPath(target.ID)+"/role", map[string]any{
+		"role":               "admin",
+		"attestation_method": "in-person",
+	}, true)
+	requireStatus(t, promote, http.StatusConflict)
+	if code := errorCode(t, promote); code != "email_unverified" {
+		t.Fatalf("code = %q, want email_unverified", code)
+	}
+
+	// Once the mailbox is verified, the promotion succeeds.
+	if err := h.store.MarkEmailVerified(context.Background(), target.ID); err != nil {
+		t.Fatalf("verify target: %v", err)
+	}
+	promote = superuser.doJSON(http.MethodPost, adminUserPath(target.ID)+"/role", map[string]any{
 		"role":               "admin",
 		"attestation_method": "in-person",
 	}, true)
@@ -631,4 +643,51 @@ func TestDeletePasskeyValidation(t *testing.T) {
 
 	missing := member.doJSON(http.MethodDelete, "/api/v1/auth/passkeys/424242", nil, true)
 	requireStatus(t, missing, http.StatusNotFound)
+}
+
+// --- Email-enabled paths: verification sending, promotion gate ---
+
+func TestRegistrationQueuesVerificationEmailWhenEnabled(t *testing.T) {
+	h := newHarnessWithEmail(t, true)
+	c := h.client()
+	response, _ := c.register("email-verify@example.com", testPassword, "Email Verify")
+	requireStatus(t, response, http.StatusCreated)
+
+	// Email is enabled in the harness: a verification email must be queued
+	// for the new member through the standard delivery pipeline.
+	jobs, err := h.store.ListEmailJobs(context.Background(), "", 50)
+	if err != nil {
+		t.Fatalf("list jobs: %v", err)
+	}
+	found := false
+	for _, job := range jobs {
+		if job.ToAddress == "email-verify@example.com" {
+			found = true
+			if !strings.Contains(job.Body, "/verify-email?token=") {
+				t.Fatalf("verification email missing the link: %q", job.Body)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no verification email queued for the new registration")
+	}
+}
+
+func TestForgotPasswordQueuesResetEmailWhenEnabled(t *testing.T) {
+	h := newHarnessWithEmail(t, true)
+	member := h.client()
+	member.mustRegister("forgot-on@example.com", "Member")
+
+	response := h.client().doPreSessionPOST("/api/v1/auth/forgot-password", map[string]any{"email": "forgot-on@example.com"})
+	requireStatus(t, response, http.StatusOK)
+	jobs, _ := h.store.ListEmailJobs(context.Background(), "", 50)
+	found := false
+	for _, job := range jobs {
+		if job.ToAddress == "forgot-on@example.com" && strings.Contains(job.Body, "/reset-password?token=") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no reset email queued for an existing account")
+	}
 }

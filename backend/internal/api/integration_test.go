@@ -134,6 +134,14 @@ type usersEnvelope struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
+	return newHarnessWithEmail(t, false)
+}
+
+// newHarnessWithEmail builds the harness with the email-delivery flag the
+// test needs: verification/recovery email queuing is only exercised with it
+// enabled, while the default harness matches the email-off deployment.
+func newHarnessWithEmail(t *testing.T, emailEnabled bool) *harness {
+	t.Helper()
 
 	databasePath := filepath.Join(t.TempDir(), "integration.sqlite")
 	database, err := db.Open(databasePath)
@@ -147,7 +155,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() { database.Close() })
 
 	st := store.New(database)
-	app := api.New(st, false, filepath.Join(t.TempDir(), "uploads"))
+	app := api.New(st, false, filepath.Join(t.TempDir(), "uploads")).WithEmailEnabled(emailEnabled)
 	mux := http.NewServeMux()
 	app.RegisterRoutes(mux)
 	server := httptest.NewServer(mux)
