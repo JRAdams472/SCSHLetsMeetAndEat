@@ -141,8 +141,24 @@ hashes and is only as safe as the passphrase protecting it.
 - **Reminder emails:** purged 90 days after sending by the hourly janitor.
 - **Session IP/browser records:** deleted with the session itself — at
   expiry, sign-out, or the hourly expired-session sweep.
-- **Audit records** of role changes and account deletions are kept
-  indefinitely: they are the security log and contain no content data.
+- **Audit records** of role changes, account deletions, and password-reset
+  issuance are kept indefinitely: they are the security log and contain no
+  content data. The superuser reviews them in the admin area under
+  **Accountability log** (also at `GET /api/v1/admin/audit`). Records are
+  written *before* the action they describe, so an unaudited privileged
+  action can never happen silently — if the audit write fails, the action
+  fails too.
+
+## Scaling constraint: one replica only
+
+The deployment is deliberately a **single container replica**. Several
+controls live in process memory — the per-IP rate limiter buckets and
+authentication counters — and reminder scheduling assumes one email worker.
+Running more than one replica behind a load balancer would silently weaken
+rate limits (each replica would enforce its own budget) and duplicate
+reminder emails. The site is small enough that this is the correct trade-off;
+if growth ever demands horizontal scaling, the rate limiter and email worker
+must first move to shared state.
 
 ## Host perimeter
 

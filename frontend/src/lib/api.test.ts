@@ -5,6 +5,7 @@ import {
   fetchAdminEvent,
   fetchAdminEvents,
   fetchAdminRoster,
+  fetchAdminAuditEvents,
   fetchAdminUsers,
   fetchContent,
   fetchMe,
@@ -286,6 +287,34 @@ describe("admin fetch helpers", () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
     await expect(fetchAdminUsers("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
+  });
+
+  it("fetchAdminAuditEvents returns the audit log", async () => {
+    stubFetch(200, {
+      events: [
+        {
+          id: 1,
+          actor_id: 2,
+          target_id: 3,
+          action: "disable",
+          actor_email: "super@example.com",
+          target_email: "member@example.com",
+          created_at: "2026-01-01 10:00:00",
+        },
+      ],
+    });
+    const events = await fetchAdminAuditEvents("meetandeat_session=abc");
+    expect(events).toHaveLength(1);
+    expect(events?.[0].action).toBe("disable");
+
+    expect(await fetchAdminAuditEvents("")).toBeNull();
+    vi.unstubAllGlobals();
+    // A legitimate refusal (not the superuser) is a null answer, not an error.
+    stubFetch(403, {});
+    expect(await fetchAdminAuditEvents("meetandeat_session=abc")).toBeNull();
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
+    await expect(fetchAdminAuditEvents("meetandeat_session=abc")).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   it("fetchAdminContentList returns content blocks", async () => {

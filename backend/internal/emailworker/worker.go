@@ -109,11 +109,14 @@ func (w *Worker) deliver(ctx context.Context, job store.EmailJob) {
 		if markErr := w.store.MarkEmailJobSent(ctx, job.ID, w.now()); markErr != nil {
 			slog.Error("email worker could not mark job sent", "job", job.ID, "error", markErr)
 		}
-		slog.Info("reminder email sent", "job", job.ID, "to", job.ToAddress, "subject", job.Subject)
+		// Recipient addresses stay out of permanent logs: the job row already
+		// records them for operators with legitimate access, and Docker logs
+		// have no retention control or access boundary.
+		slog.Info("reminder email sent", "job", job.ID)
 		return
 	}
 
-	slog.Warn("reminder email delivery failed", "job", job.ID, "to", job.ToAddress, "error", err)
+	slog.Warn("reminder email delivery failed", "job", job.ID, "error", err)
 	if markErr := w.store.FailEmailJobAttempt(ctx, job.ID, err.Error(), w.cfg.MaxAttempts); markErr != nil {
 		slog.Error("email worker could not record failed attempt", "job", job.ID, "error", markErr)
 	}

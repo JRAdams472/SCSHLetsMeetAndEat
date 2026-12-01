@@ -49,8 +49,11 @@ Confirmed capability direction:
 - Before public launch, a locally provisioned superuser is the only role that
   can grant or remove administrator status. Public registration never creates
   privileged accounts; existing admins retain CMS access but cannot assign roles.
-- Account verification, recovery with email disabled, privileged MFA, and
-  encrypted backups are planned security gates, not currently shipped features.
+- Account verification, operator-attested recovery, privileged MFA, encrypted
+  backups, and reminder emails in Pacific time are shipped security gates.
+- Every privileged account action is written to a permanent accountability
+  log that the superuser reviews in the admin area; unaudited privileged
+  actions cannot happen.
 
 Confirmed technical constraints:
 

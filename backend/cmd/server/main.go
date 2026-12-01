@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,6 +41,17 @@ func runWithSignals(stop <-chan os.Signal) error {
 
 	if cfg.IsProduction() && len(cfg.SessionSecret) < 32 {
 		return errors.New("SESSION_SECRET must be at least 32 characters in production")
+	}
+
+	// In production the PUBLIC_URL goes into every email link members click.
+	// A localhost or insecure value is always a misconfiguration, so refuse
+	// to start rather than sending members broken or spoofable links.
+	if cfg.IsProduction() {
+		u, err := url.Parse(cfg.PublicURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" ||
+			strings.HasPrefix(u.Host, "localhost") || strings.HasPrefix(u.Host, "127.") || u.Host == "[::1]" {
+			return fmt.Errorf("PUBLIC_URL must be the public https address of the site in production (got %q)", cfg.PublicURL)
+		}
 	}
 
 	// The web bootstrap admin path was removed: registration can no longer

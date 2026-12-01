@@ -82,7 +82,7 @@ Event create/update body:
 ```json
 {
   "title": "December Dinner",
-  "banner_image": "https://example.com/banner.jpg",
+  "banner_image": "/uploads/dinner-photo.jpg",
   "event_date": "2099-12-24",
   "start_time": "18:00",
   "end_time": "21:00",
@@ -96,8 +96,10 @@ Event create/update body:
 }
 ```
 
-`banner_image` may be an HTTP/HTTPS URL or site-relative path such as
-`/images/banner.jpg`; empty means no banner. Markdown is rendered with goldmark
+`banner_image` must be a site-relative path such as `/uploads/dinner-photo.jpg`,
+returned by the image upload endpoint; empty means no banner. External URLs are
+rejected because the Content-Security-Policy only permits images from the
+site's own origin, so they could never render. Markdown is rendered with goldmark
 and sanitized with bluemonday before storage. Raw HTML and scripts are removed;
 Markdown links and images are preserved when safe.
 

@@ -125,3 +125,18 @@ func (a *API) clearSessionCookie(w http.ResponseWriter) {
 		SameSite: http.SameSiteLaxMode,
 	})
 }
+
+// writeAuditEvent appends a privileged-action audit record and reports
+// whether it succeeded. A failure writes a 500 to the caller: the audit
+// trail is a compliance control, not decoration, so an action that cannot
+// be recorded must not proceed. Callers write the audit event before the
+// mutation it describes — the reverse order can produce unaudited actions,
+// while audit-first can only produce a harmless phantom row when the
+// mutation itself later fails.
+func (a *API) writeAuditEvent(w http.ResponseWriter, r *http.Request, ev store.RoleAuditEvent) bool {
+	if err := a.store.CreateRoleAuditEvent(r.Context(), ev); err != nil {
+		writeError(w, http.StatusInternalServerError, "audit_failed", "the action could not be recorded — nothing was changed, please try again")
+		return false
+	}
+	return true
+}

@@ -26,3 +26,10 @@ playwright-report/
 .DS_Store
 Thumbs.db
 *.log
+
+# Compiled binaries — build artifacts belong to the Docker build, not git
+*.exe
+backend/server
+backend/backup
+backend/restore
+backend/provision-superuser

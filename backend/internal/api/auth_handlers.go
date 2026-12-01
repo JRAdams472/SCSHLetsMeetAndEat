@@ -537,18 +537,21 @@ func (a *API) deleteMyAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	cancelled, err := a.store.DeleteUser(r.Context(), user.ID)
-	if err != nil {
-		storeError(w, err, "account not found")
-		return
-	}
-	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+	// Audit-first: an unaudited account deletion must never happen.
+	if !a.writeAuditEvent(w, r, store.RoleAuditEvent{
 		ActorID:  user.ID,
 		TargetID: user.ID,
 		Action:   "self_delete_account",
 		OldRole:  full.Role,
 		NewRole:  "",
-	})
+	}) {
+		return
+	}
+	cancelled, err := a.store.DeleteUser(r.Context(), user.ID)
+	if err != nil {
+		storeError(w, err, "account not found")
+		return
+	}
 	_ = session
 	a.clearSessionCookie(w)
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -244,6 +244,14 @@ func (a *API) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the passkey")
 		return
 	}
+	// Audit-first: a credential must never land on the account unrecorded.
+	if !a.writeAuditEvent(w, r, store.RoleAuditEvent{
+		ActorID:  user.ID,
+		TargetID: user.ID,
+		Action:   "passkey_enrolled",
+	}) {
+		return
+	}
 	if err := a.store.CreatePasskeyCredential(r.Context(), store.PasskeyCredential{
 		UserID:         user.ID,
 		CredentialID:   credential.ID,
@@ -255,11 +263,6 @@ func (a *API) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "passkey_exists", "this passkey is already registered")
 		return
 	}
-	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
-		ActorID:  user.ID,
-		TargetID: user.ID,
-		Action:   "passkey_enrolled",
-	})
 	// Completing enrollment proves possession of the authenticator: the
 	// session is second-factor verified.
 	_ = a.store.SetSessionMFAVerified(r.Context(), session.ID)
@@ -382,6 +385,14 @@ func (a *API) deletePasskey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "last_passkey", "privileged accounts must keep at least one passkey")
 		return
 	}
+	// Audit-first: a passkey must never disappear unrecorded.
+	if !a.writeAuditEvent(w, r, store.RoleAuditEvent{
+		ActorID:  user.ID,
+		TargetID: user.ID,
+		Action:   "passkey_removed",
+	}) {
+		return
+	}
 	if err := a.store.DeletePasskeyForUser(r.Context(), user.ID, id); errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "passkey not found")
 		return
@@ -389,10 +400,5 @@ func (a *API) deletePasskey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not remove the passkey")
 		return
 	}
-	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
-		ActorID:  user.ID,
-		TargetID: user.ID,
-		Action:   "passkey_removed",
-	})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "passkey_removed"})
 }

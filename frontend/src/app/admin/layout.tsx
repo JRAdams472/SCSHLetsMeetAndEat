@@ -47,6 +47,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/events", label: "Events" },
     { href: "/admin/pages", label: "Pages & text" },
     { href: "/admin/users", label: "Members" },
+    ...(session.user.role === "superuser" ? [{ href: "/admin/audit", label: "Accountability log" }] : []),
   ];
 
   return (

@@ -289,6 +289,35 @@ export async function fetchAdminUsers(cookieHeader?: string): Promise<ApiUser[]>
   return body.users ?? [];
 }
 
+/** One privileged-action audit record, joined with whatever identity rows still exist. */
+export interface AuditEvent {
+  id: number;
+  actor_id: number;
+  target_id: number;
+  action: string;
+  old_role?: string;
+  new_role?: string;
+  attestation_method?: string;
+  actor_email?: string;
+  actor_name?: string;
+  target_email?: string;
+  target_name?: string;
+  created_at?: string;
+}
+
+/** Privileged-action audit log, newest first (superuser only). */
+export async function fetchAdminAuditEvents(cookieHeader?: string): Promise<AuditEvent[] | null> {
+  if (!cookieHeader) {
+    return null;
+  }
+  const response = await apiFetch("/api/v1/admin/audit", cookieHeader);
+  if (!response.ok) {
+    return null;
+  }
+  const body = (await response.json()) as { events?: AuditEvent[] };
+  return body.events ?? [];
+}
+
 /** All CMS content blocks (admin only). */
 export async function fetchAdminContentList(cookieHeader?: string): Promise<ApiContent[]> {
   if (!cookieHeader) {

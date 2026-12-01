@@ -55,3 +55,27 @@ func TestProductionRequiresSessionSecret(t *testing.T) {
 		t.Fatal("expected production startup without SESSION_SECRET to fail")
 	}
 }
+
+func TestProductionRejectsLocalhostPublicURL(t *testing.T) {
+	for _, bad := range []string{
+		"http://localhost:13000",
+		"https://localhost",
+		"http://127.0.0.1:13000",
+		"http://example.com", // not https
+		"not-a-url",
+		"",
+	} {
+		t.Run(bad, func(t *testing.T) {
+			t.Setenv("PORT", "0")
+			t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "meetandeat-test.db"))
+			t.Setenv("ENVIRONMENT", "production")
+			t.Setenv("SESSION_SECRET", "this-is-a-long-enough-session-secret-for-production")
+			t.Setenv("PUBLIC_URL", bad)
+
+			err := runWithSignals(make(chan os.Signal))
+			if err == nil {
+				t.Fatalf("expected production startup with PUBLIC_URL %q to fail", bad)
+			}
+		})
+	}
+}
