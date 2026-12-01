@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { safeNextPath } from "@/lib/redirect";
 import { preSessionFetch } from "@/lib/precsrf";
+import ResendVerificationForm from "@/components/ResendVerificationForm";
 import { useState } from "react";
 
 /**
@@ -21,6 +22,7 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [registered, setRegistered] = useState(false);
 
   const isRegister = mode === "register";
@@ -36,7 +38,8 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
         return "This account has been disabled. Please contact the club for help.";
       }
       if (code === "verification_required") {
-        return "Please verify your email address before signing in — open the verification link we emailed you. If email is not available, ask an organizer to confirm your identity.";
+        setNeedsVerification(true);
+        return "Your account is not verified yet, so you cannot sign in. Did the verification email get lost? You can have a new one sent below.";
       }
       if (response.status === 429) {
         return "Too many attempts too quickly. Please wait a minute and try again.";
@@ -62,6 +65,7 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
 
   async function submit() {
     setError(null);
+    setNeedsVerification(false);
     const problem = validate();
     if (problem) {
       setError(problem);
@@ -173,6 +177,7 @@ export default function AuthForm({ mode, next }: { mode: Mode; next: string }) {
           {error}
         </p>
       ) : null}
+      {needsVerification ? <ResendVerificationForm email={email} /> : null}
 
       <button type="submit" className="button button-primary" disabled={busy}>
         {busy

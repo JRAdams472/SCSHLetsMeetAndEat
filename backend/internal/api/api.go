@@ -74,6 +74,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/auth/csrf-token", a.preSessionCSRF)
 	mux.HandleFunc("POST /api/v1/auth/verify-email", a.verifyEmail)
 	mux.HandleFunc("POST /api/v1/auth/resend-verification", a.resendVerification)
+	mux.HandleFunc("POST /api/v1/auth/request-verification", a.requestVerificationEmail)
 	mux.HandleFunc("POST /api/v1/auth/forgot-password", a.forgotPassword)
 	mux.HandleFunc("POST /api/v1/auth/reset-password", a.resetPassword)
 	mux.HandleFunc("POST /api/v1/auth/passkeys/register/begin", a.passkeyRegisterBegin)

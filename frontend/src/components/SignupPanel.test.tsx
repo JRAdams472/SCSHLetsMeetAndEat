@@ -176,3 +176,26 @@ describe("SignupPanel", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/did not go through/));
   });
 });
+
+describe("SignupPanel immediate cancellation", () => {
+  it("offers cancellation right after signing up — no refresh needed", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ signup: { id: 42, party_size: 2, status: "confirmed" } }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ signup: { id: 42, status: "cancelled" } }) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.stubGlobal("fetch", fetchMock as any);
+    render(<SignupPanel {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: /Save my seat/ }));
+
+    // The cancel control is part of the confirmation itself.
+    await waitFor(() => expect(screen.getByRole("button", { name: /Cancel my signup/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Cancel my signup/ }));
+
+    await waitFor(() => expect(screen.getByLabelText(/How many people/)).toBeTruthy());
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/v1/signups/42",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect(screen.queryByText(/refresh the page/i)).toBeNull();
+  });
+});

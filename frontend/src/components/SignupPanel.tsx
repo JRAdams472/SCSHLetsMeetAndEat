@@ -26,7 +26,7 @@ type PanelState =
   | { kind: "idle" }
   | { kind: "busy" }
   | { kind: "error"; message: string }
-  | { kind: "signedUp"; partySize: number };
+  | { kind: "signedUp"; partySize: number; signupId: number };
 
 export default function SignupPanel({
   eventId,
@@ -87,7 +87,17 @@ export default function SignupPanel({
         });
         return;
       }
-      setState({ kind: "signedUp", partySize });
+      // Capture the new reservation's id so the member can change their mind
+      // right here — nobody should have to know that cancelling means
+      // refreshing the page first.
+      let signupId = 0;
+      try {
+        const body = (await response.json()) as { signup?: { id?: number } };
+        signupId = body.signup?.id ?? 0;
+      } catch {
+        signupId = 0;
+      }
+      setState({ kind: "signedUp", partySize, signupId });
       router.refresh();
     } catch {
       setState({
@@ -188,7 +198,17 @@ export default function SignupPanel({
           </strong>
           . A reminder email will be sent before the event.
         </p>
-        <p>Refresh the page if you need to cancel this reservation.</p>
+        {state.signupId > 0 && !cancelled ? (
+          <div className="event-detail-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => cancelSignup(state.signupId)}
+            >
+              Cancel my signup
+            </button>
+          </div>
+        ) : null}
       </section>
     );
   }

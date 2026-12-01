@@ -33,6 +33,10 @@ type authResponse struct {
 	User      store.User `json:"user"`
 	CSRFToken string     `json:"csrf_token"`
 	ExpiresAt time.Time  `json:"expires_at"`
+	// MFAVerified tells the frontend whether this session has completed the
+	// second-factor ceremony, so it can route privileged members into
+	// passkey verification instead of rendering empty admin screens.
+	MFAVerified bool `json:"mfa_verified"`
 }
 
 type registerRequest struct {
@@ -44,7 +48,7 @@ type registerRequest struct {
 // registrationMessage is byte-identical whether the account was created or
 // the address was already registered, so the response cannot be used to
 // discover which residents hold accounts (finding F6).
-const registrationMessage = "If this email address is available, the account is ready. You can now sign in."
+const registrationMessage = "If this email address is available, the account has been created — please check your inbox for a verification link before signing in."
 
 func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	if !validPreSessionCSRF(r) {
@@ -203,9 +207,10 @@ func (a *API) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, authResponse{
-		User:      user,
-		CSRFToken: session.CSRFToken,
-		ExpiresAt: session.ExpiresAt,
+		User:        user,
+		CSRFToken:   session.CSRFToken,
+		ExpiresAt:   session.ExpiresAt,
+		MFAVerified: session.MFAVerified,
 	})
 }
 
@@ -238,6 +243,38 @@ func (a *API) verifyEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
+}
+
+type requestVerificationRequest struct {
+	Email string `json:"email"`
+}
+
+// requestVerificationMessage is byte-identical whether or not the account
+// exists or still needs verification, so the endpoint cannot be used to
+// discover which residents hold accounts.
+const requestVerificationMessage = "If that address is registered and still needs verification, a verification email is on its way."
+
+// requestVerificationEmail is the pre-session resend path. The members who
+// most need a fresh verification link are exactly the ones who cannot sign
+// in — their first email was lost, deleted, or expired — so requiring a
+// session for resend locked them out permanently. Keyed by email like
+// forgot-password, with the same anti-enumeration response.
+func (a *API) requestVerificationEmail(w http.ResponseWriter, r *http.Request) {
+	if !validPreSessionCSRF(r) {
+		writeError(w, http.StatusForbidden, "invalid_csrf", "missing or invalid form token — reload the page and try again")
+		return
+	}
+	var req requestVerificationRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	email := normalizeEmail(req.Email)
+	if validEmail(email) && a.emailEnabled {
+		if user, err := a.store.UserByEmail(r.Context(), email); err == nil && !user.Disabled && user.EmailVerifiedAt == nil {
+			a.sendVerificationEmail(r, email, user.DisplayName)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": requestVerificationMessage})
 }
 
 // resendVerification lets a signed-in member request another verification
@@ -340,7 +377,8 @@ func (a *API) resetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_password", err.Error())
 		return
 	}
-	userID, err := a.store.RedeemVerificationToken(r.Context(), auth.TokenHash(req.Token), store.PurposePasswordReset, a.now())
+	tokenHash := auth.TokenHash(req.Token)
+	userID, err := a.store.RedeemVerificationToken(r.Context(), tokenHash, store.PurposePasswordReset, a.now())
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusBadRequest, "invalid_token", "this reset link is invalid, already used, or has expired")
 		return
@@ -352,6 +390,15 @@ func (a *API) resetPassword(w http.ResponseWriter, r *http.Request) {
 	if err := a.store.SetUserPasswordHash(r.Context(), userID, hash); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not reset the password")
 		return
+	}
+	// A self-requested reset link could only arrive through the member's
+	// mailbox, so redeeming it proves control of the address — closing the
+	// gap where a member proved ownership yet stayed unable to sign in.
+	// Operator-handed links are deliberately excluded: the operator, not
+	// the mailbox, vouched for the member in that flow.
+	issuer, issuerErr := a.store.VerificationTokenIssuer(r.Context(), tokenHash)
+	if issuerErr == nil && issuer == nil {
+		_ = a.store.MarkEmailVerified(r.Context(), userID)
 	}
 	// A reset is strong evidence of account concern: end every session,
 	// including the one an attacker might hold.
@@ -424,7 +471,7 @@ func (a *API) createSessionAndRespond(w http.ResponseWriter, r *http.Request, us
 	_ = a.store.EnforceSessionCap(r.Context(), user.ID, maxSessionsPerAccount, a.now())
 
 	a.setSessionCookie(w, rawToken, expires)
-	writeJSON(w, status, authResponse{User: user, CSRFToken: csrfToken, ExpiresAt: expires})
+	writeJSON(w, status, authResponse{User: user, CSRFToken: csrfToken, ExpiresAt: expires, MFAVerified: false})
 }
 
 func normalizeEmail(email string) string {

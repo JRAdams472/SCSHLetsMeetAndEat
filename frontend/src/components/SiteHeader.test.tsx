@@ -52,6 +52,21 @@ describe("SiteHeader", () => {
     expect(screen.queryByRole("button", { name: /Sign Out/ })).toBeNull();
   });
 
+  it("offers a My Account link when signed in", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "mary@example.com", display_name: "Mary Smith", role: "member", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader();
+    const account = screen.getByRole("link", { name: "My Account" });
+    expect(account.getAttribute("href")).toBe("/account/security");
+  });
+
+  it("hides the My Account link when signed out", async () => {
+    await renderHeader();
+    expect(screen.queryByRole("link", { name: "My Account" })).toBeNull();
+  });
+
   it("shows the member name and Sign Out when signed in", async () => {
     fetchMeMock.mockResolvedValue({
       user: { id: 1, email: "mary@example.com", display_name: "Mary Smith", role: "member", disabled: false },
@@ -95,5 +110,62 @@ describe("SiteFooter", () => {
     render(<SiteFooter />);
     expect(screen.getByText(/Lets Meet & Eat/)).toBeTruthy();
     expect(screen.getByText(/Sun City Shadow Hills/)).toBeTruthy();
+  });
+});
+
+describe("SiteHeader admin and account navigation", () => {
+  async function renderHeader(currentPath = "/") {
+    render(await SiteHeader({ currentPath }));
+  }
+
+  beforeEach(() => {
+    fetchMeMock.mockReset();
+    fetchMeMock.mockResolvedValue(null);
+  });
+
+  it("shows the Admin link to administrators", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 2, email: "mary@example.com", display_name: "Mary Jones", role: "admin", disabled: false },
+      csrfToken: "csrf-test",
+      mfaVerified: true,
+    });
+    await renderHeader();
+    expect(screen.getByRole("link", { name: "Admin" })).toBeTruthy();
+  });
+
+  it("hides the Admin link from ordinary members", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "dorothy@example.com", display_name: "Dorothy Lane", role: "member", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader();
+    expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
+  });
+
+  it("marks My Account as current on the security page", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "dorothy@example.com", display_name: "Dorothy Lane", role: "member", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader("/account/security");
+    const account = screen.getByRole("link", { name: "My Account" });
+    expect(account.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("marks Admin as current in the admin area", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 2, email: "mary@example.com", display_name: "Mary Jones", role: "superuser", disabled: false },
+      csrfToken: "csrf-test",
+      mfaVerified: true,
+    });
+    await renderHeader("/admin");
+    const admin = screen.getByRole("link", { name: "Admin" });
+    expect(admin.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("marks Sign In as current on the sign-in page", async () => {
+    await renderHeader("/signin");
+    const signIn = screen.getByRole("link", { name: "Sign In" });
+    expect(signIn.getAttribute("aria-current")).toBe("page");
   });
 });

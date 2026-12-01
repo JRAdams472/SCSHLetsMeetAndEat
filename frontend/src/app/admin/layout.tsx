@@ -35,6 +35,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (!canAdminister(session.user.role)) {
     redirect("/");
   }
+  // The backend refuses privileged API calls on a password-only session.
+  // Rather than rendering empty admin screens, send the administrator to
+  // the one page that can fix it: passkey setup/verification.
+  if (!session.mfaVerified) {
+    redirect("/account/security?next=/admin");
+  }
 
   const navLinks = [
     { href: "/admin", label: "Dashboard" },

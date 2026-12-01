@@ -105,12 +105,17 @@ describe("AuthForm sign-in", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Too many attempts/));
   });
 
-  it("explains unverified accounts in plain language", async () => {
+  it("explains unverified accounts in plain language and offers a resend", async () => {
     stubAuthFetch(403, { error: { code: "verification_required", message: "no" } });
     render(<AuthForm mode="signin" next="/" />);
     fillSignin();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/verify your email/));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/not verified yet/));
+    // The resend form appears inline, prefilled with the member's email —
+    // nobody should have to hunt for how to get a new verification link.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Email me a new verification link/ })).toBeTruthy(),
+    );
   });
 
   it("handles network failure", async () => {
