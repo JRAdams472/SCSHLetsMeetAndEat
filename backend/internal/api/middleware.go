@@ -68,14 +68,21 @@ func (a *API) requireAdmin(w http.ResponseWriter, r *http.Request) (store.User, 
 }
 
 // requireSuperuser enforces the superuser role, which alone may appoint or
-// remove administrators and act on privileged accounts.
+// remove administrators and act on privileged accounts. It applies the same
+// second-factor requirement as requireAdmin: a password-only superuser
+// session must never be able to appoint or remove administrators, because
+// role changes are the most sensitive operations in the application.
 func (a *API) requireSuperuser(w http.ResponseWriter, r *http.Request) (store.User, bool) {
-	user, _, ok := a.authenticate(w, r)
+	user, session, ok := a.authenticate(w, r)
 	if !ok {
 		return store.User{}, false
 	}
 	if user.Role != "superuser" {
 		writeError(w, http.StatusForbidden, "forbidden", "superuser access is required")
+		return store.User{}, false
+	}
+	if !session.MFAVerified {
+		writeError(w, http.StatusForbidden, "mfa_required", "verify your passkey to manage administrator roles")
 		return store.User{}, false
 	}
 	return user, true

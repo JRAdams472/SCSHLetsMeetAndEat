@@ -65,13 +65,16 @@ type RoleAuditEvent struct {
 }
 
 // CreateRoleAuditEvent appends an audit record. action must be one of
-// provision, promote, demote, disable, enable.
+// provision, promote, demote, disable, enable, delete_account,
+// self_delete_account, reset_link_issued, passkey_enrolled, passkey_removed.
 func (s *Store) CreateRoleAuditEvent(ctx context.Context, ev RoleAuditEvent) error {
 	if ev.ActorID <= 0 || ev.TargetID <= 0 {
 		return errors.New("audit actor and target are required")
 	}
 	switch ev.Action {
-	case "provision", "promote", "demote", "disable", "enable":
+	case "provision", "promote", "demote", "disable", "enable",
+		"delete_account", "self_delete_account",
+		"reset_link_issued", "passkey_enrolled", "passkey_removed":
 	default:
 		return errors.New("invalid audit action")
 	}

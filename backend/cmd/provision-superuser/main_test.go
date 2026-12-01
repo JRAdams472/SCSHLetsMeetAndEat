@@ -167,3 +167,35 @@ func TestProvisionEmptyPasswordInput(t *testing.T) {
 		t.Fatal("empty stdin accepted as a password")
 	}
 }
+
+// TestProvisionedSuperuserCanSignIn is the regression test for the bootstrap
+// deadlock: provisioning must leave the account in a state where sign-in is
+// actually possible. Sign-in requires a verified mailbox or an operator
+// attestation; on a fresh deployment neither the verification email nor any
+// other operator exists, so provisioning itself must record the attestation.
+func TestProvisionedSuperuserCanSignIn(t *testing.T) {
+	dbPath := tempDBPath(t)
+	if _, _, err := provision(t, dbPath, "root@example.com", "Root User", "correct horse battery\ncorrect horse battery\n"); err != nil {
+		t.Fatalf("provision failed: %v", err)
+	}
+
+	st, closeFn := openStore(t, dbPath)
+	defer closeFn()
+
+	user, err := st.UserByEmail(context.Background(), "root@example.com")
+	if err != nil {
+		t.Fatalf("superuser not found: %v", err)
+	}
+	verified, err := st.IdentityVerifiedForSignIn(context.Background(), user)
+	if err != nil {
+		t.Fatalf("sign-in verification check: %v", err)
+	}
+	if !verified {
+		t.Fatal("provisioned superuser cannot sign in — bootstrap deadlock regression")
+	}
+	// The attestation is the provisioning record itself, not mailbox proof:
+	// email_verified_at must stay NULL until the mailbox is actually verified.
+	if user.EmailVerifiedAt != nil {
+		t.Fatal("provisioning must not mark the mailbox verified")
+	}
+}

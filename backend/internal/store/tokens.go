@@ -108,8 +108,13 @@ type PasskeyCredential struct {
 	PublicKey    []byte
 	SignCount    int64
 	Label        string
-	CreatedAt    time.Time
-	LastUsedAt   *time.Time
+	// CredentialJSON is the full WebAuthn credential record serialized by
+	// the go-webauthn library (flags, attestation metadata, transports).
+	// It is nil only for rows enrolled before the record was persisted;
+	// those rows self-heal on their next successful sign-in.
+	CredentialJSON []byte
+	CreatedAt      time.Time
+	LastUsedAt     *time.Time
 }
 
 // CreatePasskeyCredential stores a newly enrolled credential.
@@ -118,9 +123,9 @@ func (s *Store) CreatePasskeyCredential(ctx context.Context, cred PasskeyCredent
 		return errors.New("credential user, id, and public key are required")
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO passkey_credentials
-		(user_id, credential_id, public_key, sign_count, label)
-		VALUES (?, ?, ?, ?, ?)`,
-		cred.UserID, cred.CredentialID, cred.PublicKey, cred.SignCount, cred.Label)
+		(user_id, credential_id, public_key, sign_count, label, credential_json)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		cred.UserID, cred.CredentialID, cred.PublicKey, cred.SignCount, cred.Label, cred.CredentialJSON)
 	if err != nil {
 		if isUniqueEmailViolation(err) {
 			return errors.New("this passkey is already registered")
@@ -132,7 +137,7 @@ func (s *Store) CreatePasskeyCredential(ctx context.Context, cred PasskeyCredent
 
 // PasskeysForUser returns all credentials for a user, for authentication.
 func (s *Store) PasskeysForUser(ctx context.Context, userID int64) ([]PasskeyCredential, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, user_id, credential_id, public_key, sign_count, label, created_at, last_used_at
+	rows, err := s.db.QueryContext(ctx, `SELECT id, user_id, credential_id, public_key, sign_count, label, credential_json, created_at, last_used_at
 		FROM passkey_credentials WHERE user_id = ?`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("listing passkeys: %w", err)
@@ -143,7 +148,7 @@ func (s *Store) PasskeysForUser(ctx context.Context, userID int64) ([]PasskeyCre
 	for rows.Next() {
 		var c PasskeyCredential
 		var createdAt, lastUsed any
-		if err := rows.Scan(&c.ID, &c.UserID, &c.CredentialID, &c.PublicKey, &c.SignCount, &c.Label, &createdAt, &lastUsed); err != nil {
+		if err := rows.Scan(&c.ID, &c.UserID, &c.CredentialID, &c.PublicKey, &c.SignCount, &c.Label, &c.CredentialJSON, &createdAt, &lastUsed); err != nil {
 			return nil, fmt.Errorf("scanning passkey: %w", err)
 		}
 		var err2 error
@@ -164,9 +169,9 @@ func (s *Store) PasskeysForUser(ctx context.Context, userID int64) ([]PasskeyCre
 func (s *Store) PasskeyByCredentialID(ctx context.Context, credentialID []byte) (PasskeyCredential, error) {
 	var c PasskeyCredential
 	var createdAt, lastUsed any
-	err := s.db.QueryRowContext(ctx, `SELECT id, user_id, credential_id, public_key, sign_count, label, created_at, last_used_at
+	err := s.db.QueryRowContext(ctx, `SELECT id, user_id, credential_id, public_key, sign_count, label, credential_json, created_at, last_used_at
 		FROM passkey_credentials WHERE credential_id = ?`, credentialID).
-		Scan(&c.ID, &c.UserID, &c.CredentialID, &c.PublicKey, &c.SignCount, &c.Label, &createdAt, &lastUsed)
+		Scan(&c.ID, &c.UserID, &c.CredentialID, &c.PublicKey, &c.SignCount, &c.Label, &c.CredentialJSON, &createdAt, &lastUsed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PasskeyCredential{}, ErrNotFound
 	}
@@ -192,6 +197,33 @@ func (s *Store) UpdatePasskeySignCount(ctx context.Context, id int64, signCount 
 		"UPDATE passkey_credentials SET sign_count = ?, last_used_at = CURRENT_TIMESTAMP WHERE id = ?",
 		signCount, id)
 	return err
+}
+
+// UpdatePasskeyCredential rewrites the full credential record after a
+// successful assertion: the library returns an updated record with the new
+// signature counter and authenticator flags, and persisting it wholesale is
+// what keeps backup-eligibility validation and clone detection accurate.
+func (s *Store) UpdatePasskeyCredential(ctx context.Context, id int64, signCount int64, credentialJSON []byte) error {
+	_, err := s.db.ExecContext(ctx,
+		"UPDATE passkey_credentials SET sign_count = ?, credential_json = ?, last_used_at = CURRENT_TIMESTAMP WHERE id = ?",
+		signCount, credentialJSON, id)
+	return err
+}
+
+// HasRecentIdentityAttestation reports whether an operator attested the
+// member's identity within the given window ending at now. A fresh
+// attestation is the operator-assisted recovery path for members who lost
+// every passkey: it lets them enroll a replacement without first verifying
+// a passkey they no longer hold.
+func (s *Store) HasRecentIdentityAttestation(ctx context.Context, userID int64, since time.Time) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM identity_attestations WHERE user_id = ? AND created_at >= ?",
+		userID, formatAuthSQLiteTime(since.UTC())).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("checking recent attestations: %w", err)
+	}
+	return count > 0, nil
 }
 
 // CountPasskeys reports how many credentials a user has enrolled.

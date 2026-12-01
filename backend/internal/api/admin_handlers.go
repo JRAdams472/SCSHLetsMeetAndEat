@@ -316,6 +316,15 @@ func (a *API) adminAttestUser(w http.ResponseWriter, r *http.Request) {
 // verified out of band, and returns the raw link exactly once. Use it when
 // the member cannot receive the reset email — most importantly when email
 // delivery is disabled entirely.
+//
+// Two hard limits keep this from becoming a privilege-escalation path:
+//   - The target must be an ordinary member. Privileged accounts never
+//     recover through a link another person can see; their recovery is the
+//     offline superuser path documented in docs/operations.md.
+//   - The member's identity must already be attested. Issuing a reset link
+//     hands over account control, so the operator must have verified who
+//     they are talking to before pressing the button — the API enforces
+//     what the operations guide merely instructed before.
 func (a *API) adminResetLink(w http.ResponseWriter, r *http.Request) {
 	operator, ok := a.requireAdmin(w, r)
 	if !ok {
@@ -330,11 +339,31 @@ func (a *API) adminResetLink(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err, "user not found")
 		return
 	}
+	if store.CanAdminister(target.Role) {
+		writeError(w, http.StatusForbidden, "forbidden", "administrator accounts cannot be recovered through operator reset links — use the documented offline recovery path")
+		return
+	}
+	attested, err := a.store.HasIdentityAttestation(r.Context(), target.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not create the reset link")
+		return
+	}
+	if !attested {
+		writeError(w, http.StatusConflict, "attestation_required", "confirm this member's identity first — record how you verified them, then issue the reset link")
+		return
+	}
 	raw, err := a.newStoreToken(r.Context(), target.ID, store.PurposePasswordReset, 24*time.Hour, &operator.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not create the reset link")
 		return
 	}
+	// A reset link is a bearer credential for the account: record exactly
+	// who issued it and for whom.
+	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+		ActorID:  operator.ID,
+		TargetID: target.ID,
+		Action:   "reset_link_issued",
+	})
 	writeJSON(w, http.StatusOK, map[string]string{
 		"reset_url": strings.TrimRight(a.publicURL, "/") + "/reset-password?token=" + raw,
 	})

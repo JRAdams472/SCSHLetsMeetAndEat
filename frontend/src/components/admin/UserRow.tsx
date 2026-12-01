@@ -186,9 +186,18 @@ export default function UserRow({ user, csrfToken, currentUserId, currentUserRol
                 Confirm identity
               </button>
             )}
-            <button type="button" className="button button-small" disabled={busy} onClick={() => void issueResetLink()}>
+            <button
+              type="button"
+              className="button button-small"
+              disabled={busy || !attested}
+              title={attested ? undefined : "Confirm the member's identity first"}
+              onClick={() => void issueResetLink()}
+            >
               Reset link
             </button>
+            {!attested ? (
+              <span className="form-help">Confirm identity before issuing a reset link.</span>
+            ) : null}
             {resetLink ? (
               <span className="operator-reset-link">
                 <label htmlFor={`reset-link-${user.id}`} className="form-help">
