@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { enrollPasskey, passkeysSupported, removePasskey, verifyPasskey } from "@/lib/passkeys";
 import { safeNextPath } from "@/lib/redirect";
 
@@ -28,6 +28,17 @@ export default function SecurityPanel({
   isAdmin?: boolean;
 }) {
   const router = useRouter();
+  // passkeysSupported() differs between server (no window) and browser, so
+  // reading it directly causes a hydration mismatch that discards the server
+  // HTML. useSyncExternalStore is the sanctioned primitive: hydration renders
+  // with the server snapshot (assume support — nearly every current browser
+  // has it), then React re-renders with the real answer on genuinely
+  // unsupported browsers.
+  const supported = useSyncExternalStore(
+    () => () => {},
+    () => passkeysSupported(),
+    () => true,
+  );
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -85,7 +96,7 @@ export default function SecurityPanel({
     );
   }
 
-  if (!passkeysSupported()) {
+  if (!supported) {
     return (
       <p>
         This browser does not support passkeys. If you are an administrator, please use a current

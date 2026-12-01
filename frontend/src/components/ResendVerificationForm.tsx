@@ -45,14 +45,12 @@ export default function ResendVerificationForm({ email: initialEmail = "" }: { e
     );
   }
 
+  // A div, not a form: this renders inside the sign-in form, and nested
+  // forms are invalid HTML — the browser discards the inner form tag, which
+  // breaks React's event wiring and turns the button into a page-reloading
+  // native submit. Enter in the email field is handled explicitly below.
   return (
-    <form
-      className="resend-verification"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
+    <div className="resend-verification">
       <div className="form-field">
         <label htmlFor="resend-email">Your email address</label>
         <input
@@ -62,6 +60,12 @@ export default function ResendVerificationForm({ email: initialEmail = "" }: { e
           required
           value={email}
           onChange={(change) => setEmail(change.target.value)}
+          onKeyDown={(key) => {
+            if (key.key === "Enter") {
+              key.preventDefault();
+              void send();
+            }
+          }}
         />
       </div>
       {failed ? (
@@ -69,9 +73,14 @@ export default function ResendVerificationForm({ email: initialEmail = "" }: { e
           The email could not be sent right now. Please try again in a moment.
         </p>
       ) : null}
-      <button type="submit" className="button button-primary" disabled={busy || !email.includes("@")}>
+      <button
+        type="button"
+        className="button button-primary"
+        disabled={busy || !email.includes("@")}
+        onClick={() => void send()}
+      >
         {busy ? "Sending…" : "Email me a new verification link"}
       </button>
-    </form>
+    </div>
   );
 }

@@ -48,7 +48,7 @@ type registerRequest struct {
 // registrationMessage is byte-identical whether the account was created or
 // the address was already registered, so the response cannot be used to
 // discover which residents hold accounts (finding F6).
-const registrationMessage = "If this email address is available, the account is ready. You can now sign in."
+const registrationMessage = "If this email address is available, the account has been created — please check your inbox for a verification link before signing in."
 
 func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	if !validPreSessionCSRF(r) {
