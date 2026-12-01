@@ -8,6 +8,7 @@ import (
 	"time"
 
 	appdb "github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/db"
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/sitetime"
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
 )
 
@@ -153,9 +154,11 @@ func TestPassSweepsStaleEventRemindersBeforeDelivering(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 
-	// A reminder for an event that happened yesterday — queued in the past,
-	// so without the sweep it would be delivered right now.
-	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
+	// A reminder for an event that happened yesterday in Pacific time —
+	// queued in the past, so without the sweep it would be delivered right
+	// now. Pacific matters: near midnight UTC the UTC and Pacific dates
+	// differ, and the sweep is defined in Pacific.
+	yesterday := time.Now().In(sitetime.Location).AddDate(0, 0, -1).Format("2006-01-02")
 	event, err := st.CreateEvent(ctx, store.EventInput{
 		Title:     "Yesterday's Dinner",
 		EventDate: yesterday,
