@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/sitetime"
 )
 
 // Kind values for reminder messages.
@@ -13,14 +15,26 @@ const (
 	KindMorningOf = "morning-of"
 )
 
-// Schedule returns up to two future UTC reminder times for an event:
-//   - three days before the event date at 09:00 (UTC-equivalent simple behavior)
-//   - the morning of the event at 08:00
+// Slot pairs a reminder time with its kind so callers do not have to
+// reverse-engineer the kind from the schedule.
+type Slot struct {
+	Kind string
+	When time.Time
+}
+
+// Schedule returns up to two future reminder times for an event:
+//   - three days before the event date at 09:00 Pacific
+//   - the morning of the event at 08:00 Pacific
+//
+// Times are computed in the site's Pacific timezone — the club serves Indio,
+// California, so a "morning" reminder must arrive in the morning there, not
+// at 08:00 UTC (the middle of the night locally). Returned times carry the
+// Pacific location; they are the same instants however they are stored.
 //
 // eventDate must be YYYY-MM-DD. startTime is optional HH:MM (24-hour) and is
 // validated when non-empty. Times that are at or before now are skipped.
-func Schedule(eventDate, startTime string, now time.Time) ([]time.Time, error) {
-	date, err := time.ParseInLocation("2006-01-02", eventDate, time.UTC)
+func Schedule(eventDate, startTime string, now time.Time) ([]Slot, error) {
+	date, err := time.ParseInLocation("2006-01-02", eventDate, sitetime.Location)
 	if err != nil {
 		return nil, fmt.Errorf("invalid event date %q: expected YYYY-MM-DD", eventDate)
 	}
@@ -31,13 +45,13 @@ func Schedule(eventDate, startTime string, now time.Time) ([]time.Time, error) {
 	}
 
 	y, m, d := date.Date()
-	morningOf := time.Date(y, m, d, 8, 0, 0, 0, time.UTC)
-	threeDay := morningOf.AddDate(0, 0, -3).Add(time.Hour) // 3 days earlier, at 09:00
+	morningOf := time.Date(y, m, d, 8, 0, 0, 0, sitetime.Location)
+	threeDay := time.Date(y, m, d, 9, 0, 0, 0, sitetime.Location).AddDate(0, 0, -3)
 
-	var out []time.Time
-	for _, t := range []time.Time{threeDay, morningOf} {
-		if t.After(now) {
-			out = append(out, t)
+	var out []Slot
+	for _, slot := range []Slot{{KindThreeDay, threeDay}, {KindMorningOf, morningOf}} {
+		if slot.When.After(now) {
+			out = append(out, slot)
 		}
 	}
 	return out, nil

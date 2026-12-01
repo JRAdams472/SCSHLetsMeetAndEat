@@ -1,3 +1,5 @@
+import { pacificNowNaive, pacificToday } from "./sitetime";
+
 /**
  * Event domain types and pure helpers.
  *
@@ -50,28 +52,30 @@ export function availabilityLabel(event: Pick<ClubEvent, "capacity" | "signupCou
 /**
  * The soonest upcoming event in the list, or undefined when everything is
  * in the past or the list is empty. Events exactly at `now` still count.
+ *
+ * `startsAt` is naive Pacific wall-clock, so the comparison is made against
+ * the Pacific wall-clock now — string comparison is correct because both are
+ * ISO-ordered "YYYY-MM-DDTHH:MM:SS". Comparing as UTC instants (the old
+ * behavior) treated every event as hours later than it really was, so a
+ * dinner kept showing as "upcoming" well into the evening.
  */
 export function nextUpcomingEvent(events: ClubEvent[], now: Date): ClubEvent | undefined {
+  const nowNaive = pacificNowNaive(now);
   return events
-    .filter((event) => new Date(event.startsAt).getTime() >= now.getTime())
-    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0];
+    .filter((event) => event.startsAt >= nowNaive)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
 }
 
 /** Upcoming events sorted soonest-first. */
 export function upcomingEvents(events: ClubEvent[], now: Date): ClubEvent[] {
+  const nowNaive = pacificNowNaive(now);
   return events
-    .filter((event) => new Date(event.startsAt).getTime() >= now.getTime())
-    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+    .filter((event) => event.startsAt >= nowNaive)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 
-/** Events falling on a given calendar day (local time). */
+/** Events falling on a given calendar day in Pacific wall-clock time. */
 export function eventsOnDay(events: ClubEvent[], day: Date): ClubEvent[] {
-  return events.filter((event) => {
-    const start = new Date(event.startsAt);
-    return (
-      start.getFullYear() === day.getFullYear() &&
-      start.getMonth() === day.getMonth() &&
-      start.getDate() === day.getDate()
-    );
-  });
+  const dayString = pacificToday(day);
+  return events.filter((event) => event.startsAt.slice(0, 10) === dayString);
 }

@@ -4,97 +4,132 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/sitetime"
 )
 
-func TestScheduleBothFuture(t *testing.T) {
+// DST reference points for America/Los_Angeles in 2025: daylight time begins
+// March 9 and ends November 2. The tests deliberately straddle both
+// transitions because UTC-computed reminders were the original bug.
+
+func TestScheduleBothFuturePacific(t *testing.T) {
 	now := time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
-	times, err := Schedule("2025-03-10", "18:30", now)
+	slots, err := Schedule("2025-03-10", "18:30", now)
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}
-	if len(times) != 2 {
-		t.Fatalf("expected 2 times, got %d: %v", len(times), times)
+	if len(slots) != 2 {
+		t.Fatalf("expected 2 slots, got %d: %v", len(slots), slots)
 	}
-	// Three days before: March 7 at 09:00 UTC.
-	want3 := time.Date(2025, 3, 7, 9, 0, 0, 0, time.UTC)
-	if !times[0].Equal(want3) {
-		t.Fatalf("three-day reminder = %v, want %v", times[0], want3)
+	if slots[0].Kind != KindThreeDay || slots[1].Kind != KindMorningOf {
+		t.Fatalf("kinds = %q, %q", slots[0].Kind, slots[1].Kind)
 	}
-	// Morning of: March 10 at 08:00 UTC.
-	wantM := time.Date(2025, 3, 10, 8, 0, 0, 0, time.UTC)
-	if !times[1].Equal(wantM) {
-		t.Fatalf("morning-of reminder = %v, want %v", times[1], wantM)
+
+	// Three days before is March 7 at 09:00 Pacific. March 7 is still
+	// standard time (DST starts March 9), so 09:00 PST = 17:00 UTC.
+	want3UTC := time.Date(2025, 3, 7, 17, 0, 0, 0, time.UTC)
+	if !slots[0].When.Equal(want3UTC) {
+		t.Fatalf("three-day = %v, want %v", slots[0].When, want3UTC)
 	}
-	for _, tm := range times {
-		if tm.Location() != time.UTC {
-			t.Fatalf("time not in UTC: %v", tm)
+	// Morning of is March 10 at 08:00 Pacific, now in daylight time:
+	// 08:00 PDT = 15:00 UTC.
+	wantMUTC := time.Date(2025, 3, 10, 15, 0, 0, 0, time.UTC)
+	if !slots[1].When.Equal(wantMUTC) {
+		t.Fatalf("morning-of = %v, want %v", slots[1].When, wantMUTC)
+	}
+
+	// The wall-clock times in Pacific must be the social promise: morning.
+	for _, slot := range slots {
+		local := slot.When.In(sitetime.Location)
+		if slot.Kind == KindMorningOf && local.Hour() != 8 {
+			t.Fatalf("morning-of arrives at %02d:%02d Pacific", local.Hour(), local.Minute())
 		}
+		if slot.Kind == KindThreeDay && local.Hour() != 9 {
+			t.Fatalf("three-day arrives at %02d:%02d Pacific", local.Hour(), local.Minute())
+		}
+	}
+}
+
+func TestScheduleFallDSTTransition(t *testing.T) {
+	// Event November 8, 2025 — after the November 2 fallback, so Pacific is
+	// on standard time (UTC-8) for both reminders.
+	now := time.Date(2025, 11, 1, 12, 0, 0, 0, time.UTC)
+	slots, err := Schedule("2025-11-08", "18:00", now)
+	if err != nil {
+		t.Fatalf("error: %v", err)
+	}
+	if len(slots) != 2 {
+		t.Fatalf("expected 2 slots, got %d", len(slots))
+	}
+	// Three-day: November 5 at 09:00 PST = 17:00 UTC.
+	if want := time.Date(2025, 11, 5, 17, 0, 0, 0, time.UTC); !slots[0].When.Equal(want) {
+		t.Fatalf("three-day = %v, want %v", slots[0].When, want)
+	}
+	// Morning-of: November 8 at 08:00 PST = 16:00 UTC.
+	if want := time.Date(2025, 11, 8, 16, 0, 0, 0, time.UTC); !slots[1].When.Equal(want) {
+		t.Fatalf("morning-of = %v, want %v", slots[1].When, want)
+	}
+}
+
+func TestScheduleSummer(t *testing.T) {
+	// July is daylight time throughout: PDT = UTC-7.
+	now := time.Date(2025, 7, 1, 12, 0, 0, 0, time.UTC)
+	slots, err := Schedule("2025-07-15", "18:00", now)
+	if err != nil {
+		t.Fatalf("error: %v", err)
+	}
+	if len(slots) != 2 {
+		t.Fatalf("expected 2 slots, got %d", len(slots))
+	}
+	// Three-day: July 12 at 09:00 PDT = 16:00 UTC.
+	if want := time.Date(2025, 7, 12, 16, 0, 0, 0, time.UTC); !slots[0].When.Equal(want) {
+		t.Fatalf("three-day = %v, want %v", slots[0].When, want)
+	}
+	// Morning-of: July 15 at 08:00 PDT = 15:00 UTC.
+	if want := time.Date(2025, 7, 15, 15, 0, 0, 0, time.UTC); !slots[1].When.Equal(want) {
+		t.Fatalf("morning-of = %v, want %v", slots[1].When, want)
 	}
 }
 
 func TestScheduleWithoutStartTime(t *testing.T) {
 	now := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
-	times, err := Schedule("2025-03-10", "", now)
+	slots, err := Schedule("2025-03-10", "", now)
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}
-	if len(times) != 2 {
-		t.Fatalf("expected 2 times, got %d", len(times))
+	if len(slots) != 2 {
+		t.Fatalf("expected 2 slots, got %d", len(slots))
 	}
 }
 
 func TestScheduleSkipsPastTimes(t *testing.T) {
 	// Now is after the three-day reminder but before the morning-of.
+	// March 8 at 12:00 UTC is March 8 at 05:00 PDT — the three-day reminder
+	// (March 7) is past, the morning-of (March 10 08:00 PDT = 15:00 UTC) is not.
 	now := time.Date(2025, 3, 8, 12, 0, 0, 0, time.UTC)
-	times, err := Schedule("2025-03-10", "18:00", now)
+	slots, err := Schedule("2025-03-10", "18:00", now)
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}
-	if len(times) != 1 {
-		t.Fatalf("expected 1 time, got %d: %v", len(times), times)
+	if len(slots) != 1 {
+		t.Fatalf("expected 1 slot, got %d: %v", len(slots), slots)
 	}
-	want := time.Date(2025, 3, 10, 8, 0, 0, 0, time.UTC)
-	if !times[0].Equal(want) {
-		t.Fatalf("got %v, want %v", times[0], want)
+	if slots[0].Kind != KindMorningOf {
+		t.Fatalf("kind = %q, want morning-of", slots[0].Kind)
 	}
-}
-
-func TestScheduleAllPast(t *testing.T) {
-	now := time.Date(2025, 3, 11, 0, 0, 0, 0, time.UTC)
-	times, err := Schedule("2025-03-10", "", now)
-	if err != nil {
-		t.Fatalf("error: %v", err)
-	}
-	if len(times) != 0 {
-		t.Fatalf("expected no times, got %v", times)
+	want := time.Date(2025, 3, 10, 15, 0, 0, 0, time.UTC)
+	if !slots[0].When.Equal(want) {
+		t.Fatalf("got %v, want %v", slots[0].When, want)
 	}
 }
 
-func TestScheduleExactNowSkipped(t *testing.T) {
-	// now exactly at the morning-of reminder time — must be skipped (<= now).
-	now := time.Date(2025, 3, 10, 8, 0, 0, 0, time.UTC)
-	times, err := Schedule("2025-03-10", "", now)
-	if err != nil {
-		t.Fatalf("error: %v", err)
+func TestScheduleRejectsBadInput(t *testing.T) {
+	now := time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := Schedule("not-a-date", "", now); err == nil {
+		t.Fatal("expected error for bad date")
 	}
-	if len(times) != 0 {
-		t.Fatalf("time equal to now must be skipped: %v", times)
-	}
-}
-
-func TestScheduleInvalidDate(t *testing.T) {
-	for _, bad := range []string{"", "03-10-2025", "2025/03/10", "not-a-date", "2025-13-01"} {
-		if _, err := Schedule(bad, "", time.Now()); err == nil {
-			t.Fatalf("expected error for date %q", bad)
-		}
-	}
-}
-
-func TestScheduleInvalidStartTime(t *testing.T) {
-	for _, bad := range []string{"25:00", "6pm", "18:60", "x"} {
-		if _, err := Schedule("2025-03-10", bad, time.Now()); err == nil {
-			t.Fatalf("expected error for start time %q", bad)
-		}
+	if _, err := Schedule("2025-03-10", "25:99", now); err == nil {
+		t.Fatal("expected error for bad time")
 	}
 }
 

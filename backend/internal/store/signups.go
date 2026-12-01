@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/sitetime"
 )
 
 // SignupInput contains the editable fields for an event signup.
@@ -16,6 +18,10 @@ type SignupInput struct {
 	GuestName string
 	PartySize int
 	Notes     string
+	// Reminders are queued atomically in the same transaction as the signup,
+	// so a member can never end up signed up with no reminder emails (or vice
+	// versa). The signup_id foreign key is filled in automatically.
+	Reminders []EmailJobInput
 }
 
 const signupSelect = `
@@ -144,7 +150,11 @@ WHERE id = ?`, in.EventID).Scan(&eventDate, &capacity, &published, &publishAt)
 			return Signup{}, ErrEventUnavailable
 		}
 	}
-	if eventDate < now.Format("2006-01-02") {
+	// The cutoff is the civil date in Pacific time, not UTC: an event "today"
+	// in Indio must remain open even when UTC has already rolled into
+	// tomorrow, and an event "yesterday" locally must be closed even while
+	// UTC still shows the event date.
+	if eventDate < sitetime.TodayString(now) {
 		return Signup{}, ErrEventUnavailable
 	}
 
@@ -178,6 +188,23 @@ VALUES (?, ?, ?, ?, 'confirmed', ?)`,
 	signupID, err := result.LastInsertId()
 	if err != nil {
 		return Signup{}, fmt.Errorf("reading created signup id: %w", err)
+	}
+
+	for _, job := range in.Reminders {
+		job.SignupID = &signupID
+		if job.EventID == nil {
+			job.EventID = &in.EventID
+		}
+		if err := validateEmailJobInput(job); err != nil {
+			return Signup{}, fmt.Errorf("validating reminder job: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, `
+INSERT INTO email_jobs (event_id, signup_id, to_address, subject, body, scheduled_at)
+VALUES (?, ?, ?, ?, ?, ?)`,
+			job.EventID, job.SignupID, job.ToAddress, job.Subject, job.Body,
+			formatContentEmailSQLiteTime(job.ScheduledAt)); err != nil {
+			return Signup{}, fmt.Errorf("queueing signup reminder: %w", err)
+		}
 	}
 
 	signup, err := scanSignup(conn.QueryRowContext(ctx, signupSelect+`
