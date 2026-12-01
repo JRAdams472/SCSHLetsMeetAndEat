@@ -101,3 +101,46 @@ func TestAPIRateLimitRetryAfterHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIRateLimitsRoutineAuthReadsUseNoStrictBucket(t *testing.T) {
+	called := 0
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called++ })
+	// Both limiters nearly frozen: if a request lands in either bucket more
+	// than once it is throttled.
+	handler := APIRateLimits(NewRateLimiter(0.0001, 1), NewRateLimiter(0.0001, 1))(next)
+
+	// Routine authenticated reads must never be throttled at all: every page
+	// render fetches /auth/me, so members would hit password-guessing limits
+	// just by browsing.
+	for i := 0; i < 5; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+		req.RemoteAddr = "192.0.2.50:1234"
+		handler.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("GET /auth/me request %d was throttled", i)
+		}
+	}
+
+	// Credential-bearing endpoints still hit the strict bucket.
+	for i, want := range []int{0, http.StatusTooManyRequests} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/forgot-password", nil)
+		req.RemoteAddr = "192.0.2.51:1234"
+		handler.ServeHTTP(rec, req)
+		if i == 1 && rec.Code != want {
+			t.Fatalf("forgot-password request %d status = %d, want %d", i, rec.Code, want)
+		}
+	}
+
+	// Non-credential auth mutations (sign-out everywhere, passkey removal)
+	// use the moderate mutation bucket, not the strict one.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/sign-out-everywhere", nil)
+	req.RemoteAddr = "192.0.2.52:1234"
+	handler.ServeHTTP(rec, req)
+	if rec.Code == http.StatusTooManyRequests {
+		// First use of the mutation bucket for this IP must pass.
+		t.Fatal("first mutation-bucket request was throttled")
+	}
+}

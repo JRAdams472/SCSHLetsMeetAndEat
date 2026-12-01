@@ -181,17 +181,32 @@ on the sign-in page; the link works once and expires after one hour, and a
 successful reset signs out every device. When email is disabled — or the
 member simply cannot find the email — use operator-assisted recovery:
 
-1. Meet the member in person (or verify them another way you trust).
-2. In the admin area's Members page, press **Reset link** on their row.
+1. Meet the member in person (or verify them another way you trust) and
+   press **Confirm identity** on their row. This is required: the site will
+   not issue a reset link for a member whose identity has never been
+   confirmed, and the button stays disabled until you do.
+2. Press **Reset link** on their row.
 3. Copy the one-time link shown and hand it to the member directly — read it
    out, write it down for them, or type it into their device together.
 4. The link works exactly once within 24 hours. Never send it through a
    channel someone else might read.
 
+Every reset link issued is recorded in the audit log with the operator and
+the member. Reset links only exist for ordinary members: an administrator or
+superuser who loses access recovers through the offline path below, never
+through a link another person can see.
+
 **Passkeys for administrators.** Admin and superuser accounts must set up a
 passkey (fingerprint, face, or device PIN) before the admin area opens, and
 verify it once per sign-in. They manage passkeys at **Account security**
 (`/account/security`). A privileged account cannot delete its last passkey.
+
+Adding a passkey beyond the first requires verifying one of the existing
+passkeys first. This is what stops someone who merely knows the password
+from adding their own device. If every passkey device is lost, the recovery
+path is: an administrator or the superuser confirms the member's identity in
+person (**Confirm identity**), after which the member can enroll a
+replacement within 30 days.
 
 ### Roles
 
@@ -239,7 +254,8 @@ the email address is already registered. Afterwards:
 
 - Only the superuser can promote a member to administrator or demote one,
   and every change is written to an append-only audit log with the
-  attestation method.
+  attestation method. Role changes require the superuser's second factor
+  just like every other privileged operation.
 - Promoting or demoting immediately revokes all of the affected account's
   sessions on every device.
 - The last active superuser can never be demoted or disabled — the site can

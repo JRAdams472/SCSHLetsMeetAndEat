@@ -102,6 +102,21 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("creating superuser: %w", err)
 	}
+	// Provisioning is itself the identity verification: the operator runs
+	// this command in person on the deployment host and chooses the email
+	// address. Without this attestation the brand-new superuser could never
+	// sign in — sign-in requires a verified mailbox or an attestation, the
+	// verification email may not exist yet, and nobody else holds privileges
+	// to attest. This is the bootstrap escape hatch, and it only exists
+	// because the command is deliberately offline and one-shot.
+	if err := st.CreateIdentityAttestation(ctx, store.IdentityAttestation{
+		UserID:     user.ID,
+		AttestedBy: user.ID,
+		Method:     "in-person",
+		Note:       "offline superuser provisioning on the deployment host",
+	}); err != nil {
+		return fmt.Errorf("recording provisioning attestation: %w", err)
+	}
 	_ = st.CreateRoleAuditEvent(ctx, store.RoleAuditEvent{
 		ActorID:  user.ID,
 		TargetID: user.ID,
@@ -110,6 +125,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	})
 
 	fmt.Fprintf(stdout, "\nSuperuser created for %s.\n", user.Email)
+	fmt.Fprintln(stdout, "The account can sign in immediately: provisioning itself is the identity verification.")
 	fmt.Fprintln(stdout, "Next steps before opening the site to the public:")
 	fmt.Fprintln(stdout, "  1. Remove BOOTSTRAP_ADMIN_EMAIL from the deployment .env (it is no longer supported).")
 	fmt.Fprintln(stdout, "  2. Sign in and use Members administration to appoint administrators.")

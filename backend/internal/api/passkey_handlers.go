@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -112,12 +113,59 @@ func (a *API) loadPasskeyUser(r *http.Request, user store.User) (passkeyUser, er
 	}
 	creds := make([]webauthn.Credential, 0, len(rows))
 	for _, row := range rows {
-		creds = append(creds, webauthn.Credential{
-			ID:        row.CredentialID,
-			PublicKey: row.PublicKey,
-		})
+		creds = append(creds, decodeCredential(row))
 	}
 	return passkeyUser{user: user, credentials: creds}, nil
+}
+
+// decodeCredential restores the persisted credential record. Rows enrolled
+// before the full record was stored fall back to a minimal reconstruction;
+// they are rewritten in full on the next successful sign-in.
+func decodeCredential(row store.PasskeyCredential) webauthn.Credential {
+	if len(row.CredentialJSON) > 0 {
+		var cred webauthn.Credential
+		if err := json.Unmarshal(row.CredentialJSON, &cred); err == nil {
+			return cred
+		}
+	}
+	return webauthn.Credential{
+		ID:        row.CredentialID,
+		PublicKey: row.PublicKey,
+		Authenticator: webauthn.Authenticator{
+			SignCount: uint32(row.SignCount),
+		},
+	}
+}
+
+// passkeyEnrollmentGate decides whether the session may start a registration
+// ceremony. The first passkey on an account is the bootstrap path and needs
+// only the authenticated session. Once any passkey exists, adding another
+// requires either a second-factor-verified session (the member verified an
+// existing passkey) or a fresh operator identity attestation — the recovery
+// path for a member who lost every device. Without this gate, anyone holding
+// only the account password could enroll their own authenticator and grant
+// themselves the second factor.
+func (a *API) passkeyEnrollmentAllowed(w http.ResponseWriter, r *http.Request, user store.User, session store.Session) bool {
+	count, err := a.store.CountPasskeys(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "passkeys are unavailable")
+		return false
+	}
+	if count == 0 || session.MFAVerified {
+		return true
+	}
+	// Recovery path: an operator who verified the member's identity in
+	// person within the last 30 days vouches for this enrollment.
+	recent, err := a.store.HasRecentIdentityAttestation(r.Context(), user.ID, a.now().Add(-30*24*time.Hour))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "passkeys are unavailable")
+		return false
+	}
+	if recent {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "mfa_required", "verify one of your existing passkeys before adding another — if you no longer have them, ask an organizer to confirm your identity first")
+	return false
 }
 
 // passkeyRegisterBegin starts enrollment for the signed-in member. Any member
@@ -125,6 +173,9 @@ func (a *API) loadPasskeyUser(r *http.Request, user store.User) (passkeyUser, er
 func (a *API) passkeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	user, session, ok := a.authenticate(w, r)
 	if !ok {
+		return
+	}
+	if !a.passkeyEnrollmentAllowed(w, r, user, session) {
 		return
 	}
 	wa, err := a.webauthnFor(r)
@@ -184,16 +235,31 @@ func (a *API) passkeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "passkey_failed", "the passkey ceremony did not complete")
 		return
 	}
+	// Persist the complete credential record: the library validates
+	// backup-eligibility consistency and other flags at sign-in against
+	// exactly what registration produced, so a partial record would reject
+	// legitimate passkeys later.
+	serialized, err := json.Marshal(credential)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "could not store the passkey")
+		return
+	}
 	if err := a.store.CreatePasskeyCredential(r.Context(), store.PasskeyCredential{
-		UserID:       user.ID,
-		CredentialID: credential.ID,
-		PublicKey:    credential.PublicKey,
-		SignCount:    int64(credential.Authenticator.SignCount),
-		Label:        label,
+		UserID:         user.ID,
+		CredentialID:   credential.ID,
+		PublicKey:      credential.PublicKey,
+		SignCount:      int64(credential.Authenticator.SignCount),
+		Label:          label,
+		CredentialJSON: serialized,
 	}); err != nil {
 		writeError(w, http.StatusConflict, "passkey_exists", "this passkey is already registered")
 		return
 	}
+	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+		ActorID:  user.ID,
+		TargetID: user.ID,
+		Action:   "passkey_enrolled",
+	})
 	// Completing enrollment proves possession of the authenticator: the
 	// session is second-factor verified.
 	_ = a.store.SetSessionMFAVerified(r.Context(), session.ID)
@@ -266,7 +332,14 @@ func (a *API) passkeyAssertFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "passkey_cloned", "this passkey appears to have been copied - sign in again or contact an organizer")
 		return
 	}
-	_ = a.store.UpdatePasskeySignCount(r.Context(), stored.ID, newCount)
+	// Write back the full updated record the library returned: it carries
+	// the new counter and any flags that advanced during this ceremony.
+	// Rows enrolled before the record was persisted self-heal here.
+	if serialized, err := json.Marshal(credential); err == nil {
+		_ = a.store.UpdatePasskeyCredential(r.Context(), stored.ID, newCount, serialized)
+	} else {
+		_ = a.store.UpdatePasskeySignCount(r.Context(), stored.ID, newCount)
+	}
 	_ = a.store.SetSessionMFAVerified(r.Context(), session.ID)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "verified"})
 }
@@ -316,5 +389,10 @@ func (a *API) deletePasskey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not remove the passkey")
 		return
 	}
+	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+		ActorID:  user.ID,
+		TargetID: user.ID,
+		Action:   "passkey_removed",
+	})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "passkey_removed"})
 }
