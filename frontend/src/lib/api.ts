@@ -172,6 +172,9 @@ export async function fetchContent(key: string): Promise<ApiContent | null> {
 export interface SessionInfo {
   user: ApiUser;
   csrfToken: string;
+  /** Whether this session completed the passkey step-up. Privileged areas
+   * redirect to account security when it is false. */
+  mfaVerified: boolean;
 }
 
 /**
@@ -186,11 +189,11 @@ export async function fetchMe(cookieHeader?: string): Promise<SessionInfo | null
   if (!response.ok) {
     return null;
   }
-  const body = (await response.json()) as { user?: ApiUser; csrf_token?: string };
+  const body = (await response.json()) as { user?: ApiUser; csrf_token?: string; mfa_verified?: boolean };
   if (!body.user || !body.csrf_token) {
     return null;
   }
-  return { user: body.user, csrfToken: body.csrf_token };
+  return { user: body.user, csrfToken: body.csrf_token, mfaVerified: body.mfa_verified === true };
 }
 
 /** The signed-in member's own signups (active and cancelled). */

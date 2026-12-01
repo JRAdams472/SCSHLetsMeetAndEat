@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { enrollPasskey, passkeysSupported, verifyPasskey } from "@/lib/passkeys";
+import { enrollPasskey, passkeysSupported, removePasskey, verifyPasskey } from "@/lib/passkeys";
+import { safeNextPath } from "@/lib/redirect";
 
 type Passkey = {
   id: number;
@@ -16,7 +18,16 @@ type Passkey = {
  * and verify it each sign-in before the admin area unlocks; members may use
  * one optionally. Written in plain language for non-technical members.
  */
-export default function SecurityPanel({ csrfToken }: { csrfToken: string | null }) {
+export default function SecurityPanel({
+  csrfToken,
+  next = null,
+  isAdmin = false,
+}: {
+  csrfToken: string | null;
+  next?: string | null;
+  isAdmin?: boolean;
+}) {
+  const router = useRouter();
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -86,6 +97,13 @@ export default function SecurityPanel({ csrfToken }: { csrfToken: string | null 
   return (
     <div className="auth-form">
       <h2 className="auth-success-title">Your passkeys</h2>
+      {isAdmin && next ? (
+        <p role="status">
+          <strong>One more step before the admin area opens.</strong> Please verify your passkey
+          below — or set one up if this is your first time. You will be taken to the admin area
+          right after.
+        </p>
+      ) : null}
       <p>
         A passkey uses your device&rsquo;s own lock — fingerprint, face, or PIN — instead of a
         password to prove it is really you. Administrators must use one; it keeps the club&rsquo;s
@@ -101,7 +119,25 @@ export default function SecurityPanel({ csrfToken }: { csrfToken: string | null 
         <ul className="passkey-list">
           {passkeys.map((key) => (
             <li key={key.id}>
-              {key.label} — added {new Date(key.created_at).toLocaleDateString()}
+              <span>
+                {key.label} — added {new Date(key.created_at).toLocaleDateString()}
+              </span>{" "}
+              <button
+                type="button"
+                className="button button-small"
+                disabled={busy || !csrfToken}
+                onClick={() => {
+                  if (!csrfToken) {
+                    return;
+                  }
+                  const token = csrfToken;
+                  if (window.confirm(`Remove ${key.label}? You will no longer be able to use it to verify your identity.`)) {
+                    void run(() => removePasskey(token, key.id), `${key.label} was removed.`);
+                  }
+                }}
+              >
+                Remove
+              </button>
             </li>
           ))}
         </ul>
@@ -140,7 +176,26 @@ export default function SecurityPanel({ csrfToken }: { csrfToken: string | null 
             disabled={busy || !csrfToken}
             onClick={() =>
               csrfToken &&
-              void run(() => verifyPasskey(csrfToken), "Verified — the admin area is unlocked for this sign-in.")
+              void (async () => {
+                setError(null);
+                setMessage(null);
+                setBusy(true);
+                try {
+                  await verifyPasskey(csrfToken);
+                  setPasskeys(await loadPasskeys(csrfToken));
+                  if (next) {
+                    // The whole point of the step-up: take the administrator
+                    // straight to the area they were trying to reach.
+                    router.push(safeNextPath(next, window.location.origin));
+                    router.refresh();
+                    return;
+                  }
+                  setMessage("Verified — the admin area is unlocked for this sign-in.");
+                } catch (problem) {
+                  setError(problem instanceof Error ? problem.message : "Something went wrong. Please try again.");
+                }
+                setBusy(false);
+              })()
             }
           >
             {busy ? "Working…" : "Verify my passkey now"}

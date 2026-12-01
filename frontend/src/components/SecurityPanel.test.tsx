@@ -4,10 +4,16 @@ import SecurityPanel from "./SecurityPanel";
 
 const enrollMock = vi.hoisted(() => vi.fn(async () => undefined));
 const verifyMock = vi.hoisted(() => vi.fn(async () => undefined));
+const removeMock = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@/lib/passkeys", () => ({
   enrollPasskey: enrollMock,
   verifyPasskey: verifyMock,
+  removePasskey: removeMock,
   passkeysSupported: () => true,
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
 function stubSessionAndKeys(passkeys: unknown[]) {
@@ -57,4 +63,24 @@ describe("SecurityPanel", () => {
     await waitFor(() => expect(screen.getByText(/sign in/)).toBeTruthy());
     expect(screen.getByRole("link", { name: /sign in/ })).toBeTruthy();
   });
+
+  it("removes a passkey after confirmation", async () => {
+    stubSessionAndKeys([{ id: 5, label: "laptop key", created_at: "2025-01-01T00:00:00Z", last_used_at: null }]);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(<SecurityPanel csrfToken="csrf-tok" />);
+    await waitFor(() => expect(screen.getByText(/laptop key/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith("csrf-tok", 5));
+    await waitFor(() => expect(screen.getByText(/was removed/)).toBeTruthy());
+  });
+
+  it("does not remove a passkey when the confirmation is declined", async () => {
+    stubSessionAndKeys([{ id: 5, label: "laptop key", created_at: "2025-01-01T00:00:00Z", last_used_at: null }]);
+    vi.stubGlobal("confirm", vi.fn(() => false));
+    render(<SecurityPanel csrfToken="csrf-tok" />);
+    await waitFor(() => expect(screen.getByText(/laptop key/)).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(removeMock).not.toHaveBeenCalled();
+  });
 });
+

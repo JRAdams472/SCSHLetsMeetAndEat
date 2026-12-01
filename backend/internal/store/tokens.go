@@ -67,6 +67,28 @@ func (s *Store) RedeemVerificationToken(ctx context.Context, tokenHash, purpose 
 	return userID, nil
 }
 
+// VerificationTokenIssuer returns the operator who created the token, or
+// nil when the member requested it themselves through the emailed flow.
+// Redemption consumes the token but the row remains, so this stays
+// answerable after use. It matters because only a self-requested —
+// therefore email-delivered — reset token proves mailbox ownership.
+func (s *Store) VerificationTokenIssuer(ctx context.Context, tokenHash string) (*int64, error) {
+	var createdBy sql.NullInt64
+	err := s.db.QueryRowContext(ctx,
+		"SELECT created_by FROM verification_tokens WHERE token_hash = ?", tokenHash).Scan(&createdBy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading token issuer: %w", err)
+	}
+	if !createdBy.Valid {
+		return nil, nil
+	}
+	id := createdBy.Int64
+	return &id, nil
+}
+
 // MarkEmailVerified records that the address owner proved control of the
 // mailbox by redeeming a verification token. This is the ONLY path that may
 // set email_verified_at — operator attestation never marks it, because

@@ -14,9 +14,14 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function SecurityPage() {
+export default async function SecurityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}) {
   const cookieHeader = (await headers()).get("cookie") ?? "";
   const session = await fetchMe(cookieHeader);
+  const { next } = await searchParams;
 
   return (
     <>
@@ -24,7 +29,7 @@ export default async function SecurityPage() {
       <main className="page-main">
         <h1 className="page-title">Account security</h1>
         <div className="content-card auth-card">
-          <SecurityPanel csrfToken={session?.csrfToken ?? null} />
+          <SecurityPanel csrfToken={session?.csrfToken ?? null} next={next ?? null} isAdmin={session ? session.user.role === "admin" || session.user.role === "superuser" : false} />
         </div>
         {session ? (
           <div className="content-card auth-card">

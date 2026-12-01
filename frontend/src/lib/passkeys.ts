@@ -81,6 +81,16 @@ function sessionHeaders(csrfToken: string): HeadersInit {
   return { "Content-Type": "application/json", "X-CSRF-Token": csrfToken };
 }
 
+/** Reads the server's plain-language error message when there is one. */
+async function serverMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: { message?: string } };
+    return body.error?.message ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /** Run the enrollment ceremony: begin on the server, create in the browser,
  * finish on the server. Requires the session CSRF token. */
 export async function enrollPasskey(csrfToken: string, label: string): Promise<void> {
@@ -90,7 +100,7 @@ export async function enrollPasskey(csrfToken: string, label: string): Promise<v
     body: "{}",
   });
   if (!begin.ok) {
-    throw new Error("could not start passkey setup");
+    throw new Error(await serverMessage(begin, "could not start passkey setup"));
   }
   const options = (await begin.json()) as { publicKey: unknown };
   const credential = await navigator.credentials.create({
@@ -105,7 +115,7 @@ export async function enrollPasskey(csrfToken: string, label: string): Promise<v
     body: JSON.stringify(encodeCredential(credential)),
   });
   if (!finish.ok) {
-    throw new Error("the passkey could not be registered");
+    throw new Error(await serverMessage(finish, "the passkey could not be registered"));
   }
 }
 
@@ -117,7 +127,7 @@ export async function verifyPasskey(csrfToken: string): Promise<void> {
     body: "{}",
   });
   if (!begin.ok) {
-    throw new Error("no passkey is registered on this account");
+    throw new Error(await serverMessage(begin, "no passkey is registered on this account"));
   }
   const options = (await begin.json()) as { publicKey: unknown };
   const credential = await navigator.credentials.get({
@@ -132,6 +142,17 @@ export async function verifyPasskey(csrfToken: string): Promise<void> {
     body: JSON.stringify(encodeCredential(credential)),
   });
   if (!finish.ok) {
-    throw new Error("the passkey verification failed");
+    throw new Error(await serverMessage(finish, "the passkey verification failed"));
+  }
+}
+
+/** Removes one passkey the member owns. */
+export async function removePasskey(csrfToken: string, id: number): Promise<void> {
+  const response = await fetch(`/api/v1/auth/passkeys/${id}`, {
+    method: "DELETE",
+    headers: sessionHeaders(csrfToken),
+  });
+  if (!response.ok) {
+    throw new Error(await serverMessage(response, "the passkey could not be removed"));
   }
 }

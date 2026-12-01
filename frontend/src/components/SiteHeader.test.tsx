@@ -52,6 +52,21 @@ describe("SiteHeader", () => {
     expect(screen.queryByRole("button", { name: /Sign Out/ })).toBeNull();
   });
 
+  it("offers a My Account link when signed in", async () => {
+    fetchMeMock.mockResolvedValue({
+      user: { id: 1, email: "mary@example.com", display_name: "Mary Smith", role: "member", disabled: false },
+      csrfToken: "csrf-test",
+    });
+    await renderHeader();
+    const account = screen.getByRole("link", { name: "My Account" });
+    expect(account.getAttribute("href")).toBe("/account/security");
+  });
+
+  it("hides the My Account link when signed out", async () => {
+    await renderHeader();
+    expect(screen.queryByRole("link", { name: "My Account" })).toBeNull();
+  });
+
   it("shows the member name and Sign Out when signed in", async () => {
     fetchMeMock.mockResolvedValue({
       user: { id: 1, email: "mary@example.com", display_name: "Mary Smith", role: "member", disabled: false },

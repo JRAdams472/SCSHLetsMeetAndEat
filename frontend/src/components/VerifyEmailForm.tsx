@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { preSessionFetch } from "@/lib/precsrf";
+import ResendVerificationForm from "@/components/ResendVerificationForm";
 
 /** Redeems the verification link token once, then points the member at sign-in. */
 export default function VerifyEmailForm() {
@@ -50,10 +51,14 @@ export default function VerifyEmailForm() {
     <div role="alert">
       <h2 className="auth-success-title">This link did not work</h2>
       <p>
-        Verification links work once and expire after 24 hours. If yours has expired, sign-in
-        pages can send a fresh one — or ask an organizer to confirm your identity in person.
+        Verification links work once and expire after 24 hours. You can get a new one sent to
+        your email address right here:
       </p>
-      <Link className="button button-primary" href="/signin">
+      <ResendVerificationForm />
+      <p>
+        If the email never arrives, ask an organizer to confirm your identity in person instead.
+      </p>
+      <Link className="button button-secondary" href="/signin">
         Back to sign in
       </Link>
     </div>

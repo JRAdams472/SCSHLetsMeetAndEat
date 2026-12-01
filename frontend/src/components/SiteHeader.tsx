@@ -68,6 +68,14 @@ export default async function SiteHeader({ currentPath = "/" }: { currentPath?: 
             ) : null}
             {session ? (
               <>
+                <li>
+                  <Link
+                    href="/account/security"
+                    aria-current={currentPath === "/account/security" ? "page" : undefined}
+                  >
+                    My Account
+                  </Link>
+                </li>
                 <li className="nav-user">
                   <span className="nav-user-name">Signed in as {session.user.display_name}</span>
                 </li>
