@@ -8,6 +8,7 @@ import (
 	"time"
 
 	appdb "github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/db"
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/sitetime"
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
 )
 
@@ -146,5 +147,53 @@ func TestStartStopsOnCancel(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("worker did not stop on cancel")
+	}
+}
+
+func TestPassSweepsStaleEventRemindersBeforeDelivering(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	// A reminder for an event that happened yesterday in Pacific time —
+	// queued in the past, so without the sweep it would be delivered right
+	// now. Pacific matters: near midnight UTC the UTC and Pacific dates
+	// differ, and the sweep is defined in Pacific.
+	yesterday := time.Now().In(sitetime.Location).AddDate(0, 0, -1).Format("2006-01-02")
+	event, err := st.CreateEvent(ctx, store.EventInput{
+		Title:     "Yesterday's Dinner",
+		EventDate: yesterday,
+		Capacity:  10,
+		Published: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateEvent: %v", err)
+	}
+	if _, err := st.CreateEmailJob(ctx, store.EmailJobInput{
+		EventID:     &event.ID,
+		ToAddress:   "member@example.com",
+		Subject:     "Tonight!",
+		Body:        "Do not forget.",
+		ScheduledAt: time.Now().Add(-time.Hour),
+	}); err != nil {
+		t.Fatalf("queue stale job: %v", err)
+	}
+	// A due job with no event — verification mail must still be delivered.
+	queueJob(t, st, time.Now().Add(-time.Hour))
+
+	sender := &fakeSender{}
+	w := New(st, sender, Config{})
+	w.pass(ctx)
+
+	if len(sender.calls) != 1 {
+		t.Fatalf("expected only the non-event job to be delivered, got %d calls", len(sender.calls))
+	}
+	pending, err := st.ListEmailJobs(ctx, "pending", 0)
+	if err != nil {
+		t.Fatalf("ListEmailJobs: %v", err)
+	}
+	for _, job := range pending {
+		if job.EventID != nil {
+			t.Fatal("stale event reminder should have been swept, not left pending")
+		}
 	}
 }

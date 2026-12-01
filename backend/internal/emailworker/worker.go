@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/sitetime"
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
 )
 
@@ -79,6 +80,16 @@ func (w *Worker) Start(ctx context.Context) error {
 // pass delivers one batch of due jobs. It never panics the caller: every
 // failure is recorded on the job and logged.
 func (w *Worker) pass(ctx context.Context) {
+	// Drop reminders whose event has already passed in Pacific time before
+	// delivering anything. Without this sweep, re-enabling SMTP after a
+	// downtime flushes every reminder queued during the outage — including
+	// "don't forget dinner tonight!" for a dinner last week.
+	if dropped, err := w.store.DeleteStaleReminderJobs(ctx, sitetime.TodayString(w.now())); err != nil {
+		slog.Error("email worker could not sweep stale reminders", "error", err)
+	} else if dropped > 0 {
+		slog.Info("email worker dropped stale reminders for past events", "count", dropped)
+	}
+
 	jobs, err := w.store.ListDueEmailJobs(ctx, w.now(), w.cfg.BatchSize)
 	if err != nil {
 		slog.Error("email worker could not list due jobs", "error", err)

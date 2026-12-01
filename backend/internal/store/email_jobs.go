@@ -265,3 +265,58 @@ func (s *Store) PurgeSentEmails(ctx context.Context, olderThan time.Time) (int, 
 	n, _ := res.RowsAffected()
 	return int(n), nil
 }
+
+// ReconcileEventReminders atomically replaces an event's pending reminder
+// jobs with a freshly computed set. Event edits change both the schedule and
+// the message copy, so any job queued before the edit is wrong; jobs already
+// sent are history and stay untouched.
+func (s *Store) ReconcileEventReminders(ctx context.Context, eventID int64, jobs []EmailJobInput) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("beginning reminder reconciliation: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM email_jobs
+WHERE event_id = ? AND status = 'pending'`, eventID); err != nil {
+		return fmt.Errorf("clearing pending reminders for event %d: %w", eventID, err)
+	}
+
+	for _, job := range jobs {
+		if err := validateEmailJobInput(job); err != nil {
+			return fmt.Errorf("validating reconciled reminder: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO email_jobs (event_id, signup_id, to_address, subject, body, scheduled_at)
+VALUES (?, ?, ?, ?, ?, ?)`,
+			job.EventID, job.SignupID, job.ToAddress, job.Subject, job.Body,
+			formatContentEmailSQLiteTime(job.ScheduledAt)); err != nil {
+			return fmt.Errorf("inserting reconciled reminder: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing reminder reconciliation: %w", err)
+	}
+	return nil
+}
+
+// DeleteStaleReminderJobs removes pending event-reminder jobs whose event
+// date has passed in Pacific time, returning how many were dropped. Without
+// this, re-enabling SMTP after downtime flushes every reminder queued during
+// the outage — including reminders for events that already happened, which
+// is exactly the wrong time to tell a senior about a dinner. Jobs without an
+// event (verification and reset emails) are not reminders and are untouched;
+// their tokens carry their own expiry.
+func (s *Store) DeleteStaleReminderJobs(ctx context.Context, todayPacific string) (int, error) {
+	res, err := s.db.ExecContext(ctx, `
+DELETE FROM email_jobs
+WHERE status = 'pending'
+  AND event_id IN (SELECT id FROM events WHERE strftime('%Y-%m-%d', event_date) < ?)`, todayPacific)
+	if err != nil {
+		return 0, fmt.Errorf("deleting stale reminder jobs: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}

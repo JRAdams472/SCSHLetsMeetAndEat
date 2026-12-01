@@ -92,3 +92,37 @@ describe("eventsOnDay", () => {
     expect(eventsOnDay([event], other)).toHaveLength(0);
   });
 });
+
+describe("Pacific wall-clock comparisons", () => {
+  // Regression: comparisons used to run as UTC instants, so an event stayed
+  // "upcoming" for hours after it started and vanished from the admin
+  // dashboard while it was still happening.
+
+  it("an event happening right now in Pacific is not upcoming anymore once it starts", () => {
+    // Event at 18:00 Pacific on Dec 23. Now is 18:30 Pacific = Dec 24 02:30 UTC.
+    const event = makeEvent({ startsAt: "2026-12-23T18:00:00" });
+    const now = new Date("2026-12-24T02:30:00Z");
+    expect(nextUpcomingEvent([event], now)).toBeUndefined();
+  });
+
+  it("an event later this evening Pacific still counts as upcoming in the afternoon", () => {
+    // Now is 14:00 Pacific Dec 23 (= 22:00 UTC); the 18:00 dinner is upcoming.
+    const event = makeEvent({ startsAt: "2026-12-23T18:00:00" });
+    const now = new Date("2026-12-23T22:00:00Z");
+    expect(nextUpcomingEvent([event], now)?.id).toBe("e1");
+  });
+
+  it("tomorrow's event is upcoming even after midnight UTC but before midnight Pacific", () => {
+    // Dec 24 05:00 UTC is still Dec 23 21:00 Pacific — tomorrow's dinner upcoming.
+    const event = makeEvent({ startsAt: "2026-12-24T18:00:00" });
+    const now = new Date("2026-12-24T05:00:00Z");
+    expect(upcomingEvents([event], now)).toHaveLength(1);
+  });
+
+  it("eventsOnDay matches the Pacific civil date regardless of UTC rollover", () => {
+    const event = makeEvent({ startsAt: "2026-12-23T18:00:00" });
+    // This instant is Dec 24 in UTC but still Dec 23 in Pacific.
+    const sameEveningPacific = new Date("2026-12-24T05:30:00Z");
+    expect(eventsOnDay([event], sameEveningPacific)).toHaveLength(1);
+  });
+});

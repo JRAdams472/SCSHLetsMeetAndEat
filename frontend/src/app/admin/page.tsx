@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { fetchAdminEvents, fetchEmailStatus, publicationBadge } from "@/lib/api";
+import { pacificToday } from "@/lib/sitetime";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -30,7 +31,7 @@ export default async function AdminDashboard() {
     fetchEmailStatus(cookieHeader),
   ]);
   const upcoming = events
-    .filter((event) => event.event_date >= new Date().toISOString().slice(0, 10))
+    .filter((event) => event.event_date >= pacificToday())
     .sort((a, b) => a.event_date.localeCompare(b.event_date))
     .slice(0, 5);
 

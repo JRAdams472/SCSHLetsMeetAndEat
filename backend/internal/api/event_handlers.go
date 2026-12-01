@@ -119,6 +119,15 @@ func (a *API) adminUpdateEvent(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err, "event not found")
 		return
 	}
+	// Editing an event invalidates every pending reminder: the schedule, the
+	// date, and the message copy may all have changed. Rebuild them for the
+	// confirmed roster in one transaction. A reconciliation failure leaves
+	// the event edited but its reminders stale, so it is reported rather
+	// than swallowed.
+	if err := a.reconcileEventReminders(r, event); err != nil {
+		writeError(w, http.StatusInternalServerError, "reminder_reconciliation_failed", "the event was updated but its reminder emails could not be rescheduled — please save the event again")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"event": a.eventResponse(event)})
 }
 
@@ -281,18 +290,23 @@ func (a *API) createSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Reminder jobs are computed up front and inserted in the same
+	// transaction as the signup itself — a signup with silently missing
+	// reminders was the original defect, and post-commit insertion could
+	// never be made reliable without atomicity.
+	reminders := a.signupReminderJobs(r, user, eventID, req.PartySize)
 	signup, err := a.store.CreateSignup(r.Context(), store.SignupInput{
 		EventID:   eventID,
 		UserID:    &user.ID,
 		PartySize: req.PartySize,
 		Notes:     strings.TrimSpace(req.Notes),
+		Reminders: reminders,
 	})
 	if err != nil {
 		storeError(w, err, "event not found")
 		return
 	}
 
-	a.queueSignupReminders(r, user, eventID, signup.ID, req.PartySize)
 	writeJSON(w, http.StatusCreated, map[string]any{"signup": signup})
 }
 
@@ -353,29 +367,67 @@ func (a *API) adminListSignups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"signups": roster})
 }
 
-func (a *API) queueSignupReminders(r *http.Request, user store.User, eventID, signupID int64, partySize int) {
+// signupReminderJobs computes the reminder jobs for one signup. The signup
+// id is not known yet — the store fills it in when the jobs are inserted
+// atomically with the signup row. Events or dates that cannot produce a
+// schedule yield no jobs rather than an error: the signup itself is the
+// primary action and reminder computation cannot fail for input reasons the
+// member controls.
+func (a *API) signupReminderJobs(r *http.Request, user store.User, eventID int64, partySize int) []store.EmailJobInput {
 	event, err := a.store.GetEvent(r.Context(), eventID)
 	if err != nil {
-		return
+		return nil
 	}
-	times, err := reminder.Schedule(event.EventDate, event.StartTime, a.now())
+	slots, err := reminder.Schedule(event.EventDate, event.StartTime, a.now())
 	if err != nil {
-		return
+		return nil
 	}
-	for _, when := range times {
-		kind := "morning-of"
-		eventDay, err := time.Parse("2006-01-02", event.EventDate)
-		if err == nil && when.Before(eventDay.Add(-24*time.Hour)) {
-			kind = "three-day"
-		}
-		subject, body := reminder.Message(kind, event.Title, event.EventDate, event.StartTime, partySize)
-		_, _ = a.store.CreateEmailJob(r.Context(), store.EmailJobInput{
+	jobs := make([]store.EmailJobInput, 0, len(slots))
+	for _, slot := range slots {
+		subject, body := reminder.Message(slot.Kind, event.Title, event.EventDate, event.StartTime, partySize)
+		jobs = append(jobs, store.EmailJobInput{
 			EventID:     &eventID,
-			SignupID:    &signupID,
 			ToAddress:   user.Email,
 			Subject:     subject,
 			Body:        body,
-			ScheduledAt: when,
+			ScheduledAt: slot.When,
 		})
 	}
+	return jobs
+}
+
+// reconcileEventReminders rebuilds the pending reminders for every confirmed
+// signup on an event after the event is edited. Cancelled signups keep no
+// reminders; sent reminders are history and are not rewritten.
+func (a *API) reconcileEventReminders(r *http.Request, event store.Event) error {
+	roster, err := a.store.ListRosterForEvent(r.Context(), event.ID)
+	if err != nil {
+		return err
+	}
+	slots, err := reminder.Schedule(event.EventDate, event.StartTime, a.now())
+	if err != nil {
+		return err
+	}
+	var jobs []store.EmailJobInput
+	for _, entry := range roster {
+		if entry.Status != "confirmed" {
+			continue
+		}
+		if entry.MemberEmail == "" {
+			continue
+		}
+		for _, slot := range slots {
+			subject, body := reminder.Message(slot.Kind, event.Title, event.EventDate, event.StartTime, entry.PartySize)
+			signupID := entry.ID
+			jobs = append(jobs, store.EmailJobInput{
+				EventID:     &event.ID,
+				SignupID:    &signupID,
+				ToAddress:   entry.MemberEmail,
+				Subject:     subject,
+				Body:        body,
+				ScheduledAt: slot.When,
+			})
+		}
+	}
+	return a.store.ReconcileEventReminders(r.Context(), event.ID, jobs)
 }
