@@ -120,3 +120,50 @@ func nullIfEmpty(value string) sql.NullString {
 	}
 	return sql.NullString{String: value, Valid: true}
 }
+
+// RoleAuditEventDetail is an audit record joined with whatever actor and
+// target identity rows still exist. Deleted accounts leave no row to join,
+// so the email and display name are simply empty — the numeric ids in the
+// audit record itself are the durable evidence.
+type RoleAuditEventDetail struct {
+	RoleAuditEvent
+	ActorEmail  string `json:"actor_email,omitempty"`
+	ActorName   string `json:"actor_name,omitempty"`
+	TargetEmail string `json:"target_email,omitempty"`
+	TargetName  string `json:"target_name,omitempty"`
+	CreatedAt   string `json:"created_at"`
+}
+
+// ListRoleAuditEventDetails returns audit records newest-first with actor
+// and target identity details joined in where the users still exist.
+func (s *Store) ListRoleAuditEventDetails(ctx context.Context, limit int) ([]RoleAuditEventDetail, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id, e.actor_id, e.target_id, e.action,
+		COALESCE(e.old_role, ''), COALESCE(e.new_role, ''), COALESCE(e.attestation_method, ''),
+		COALESCE(a.email, ''), COALESCE(a.display_name, ''),
+		COALESCE(t.email, ''), COALESCE(t.display_name, ''),
+		CAST(e.created_at AS TEXT)
+		FROM role_audit_events e
+		LEFT JOIN users a ON a.id = e.actor_id
+		LEFT JOIN users t ON t.id = e.target_id
+		ORDER BY e.id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing role audit event details: %w", err)
+	}
+	defer rows.Close()
+
+	events := make([]RoleAuditEventDetail, 0)
+	for rows.Next() {
+		var ev RoleAuditEventDetail
+		if err := rows.Scan(&ev.ID, &ev.ActorID, &ev.TargetID, &ev.Action,
+			&ev.OldRole, &ev.NewRole, &ev.AttestationMethod,
+			&ev.ActorEmail, &ev.ActorName, &ev.TargetEmail, &ev.TargetName,
+			&ev.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scanning role audit event detail: %w", err)
+		}
+		events = append(events, ev)
+	}
+	return events, rows.Err()
+}

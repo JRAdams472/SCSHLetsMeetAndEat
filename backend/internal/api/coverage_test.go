@@ -292,22 +292,32 @@ func TestCoverageEventFieldValidation(t *testing.T) {
 		{
 			name:        "javascript banner URL",
 			mutate:      func(input map[string]any) { input["banner_image"] = "javascript:alert(1)" },
-			wantMessage: "banner image must be an HTTPS/HTTP URL or a site-relative path",
+			wantMessage: "banner image must be an image uploaded to this site (a site-relative path)",
+		},
+		{
+			name:        "external https banner",
+			mutate:      func(input map[string]any) { input["banner_image"] = "https://example.com/banner.jpg" },
+			wantMessage: "banner image must be an image uploaded to this site (a site-relative path)",
+		},
+		{
+			name:        "external http banner",
+			mutate:      func(input map[string]any) { input["banner_image"] = "http://example.com/banner.jpg" },
+			wantMessage: "banner image must be an image uploaded to this site (a site-relative path)",
 		},
 		{
 			name:        "ftp banner URL",
 			mutate:      func(input map[string]any) { input["banner_image"] = "ftp://example.com/banner.jpg" },
-			wantMessage: "banner image must be an HTTPS/HTTP URL or a site-relative path",
+			wantMessage: "banner image must be an image uploaded to this site (a site-relative path)",
 		},
 		{
 			name:        "protocol-relative banner URL",
 			mutate:      func(input map[string]any) { input["banner_image"] = "//cdn.example.com/banner.jpg" },
-			wantMessage: "banner image must be an HTTPS/HTTP URL or a site-relative path",
+			wantMessage: "banner image must be an image uploaded to this site (a site-relative path)",
 		},
 		{
 			name:        "overlong banner URL",
 			mutate:      func(input map[string]any) { input["banner_image"] = "https://example.com/" + strings.Repeat("b", 1000) },
-			wantMessage: "banner image must be an HTTPS/HTTP URL or a site-relative path",
+			wantMessage: "banner image must be an image uploaded to this site (a site-relative path)",
 		},
 	}
 

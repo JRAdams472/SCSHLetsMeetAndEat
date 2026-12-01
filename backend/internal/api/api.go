@@ -96,6 +96,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/content/{key}", a.getPublicContent)
 
 	mux.HandleFunc("GET /api/v1/admin/users", a.adminListUsers)
+	mux.HandleFunc("GET /api/v1/admin/audit", a.adminListAuditEvents)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", a.adminUpdateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/role", a.adminChangeUserRole)
 	mux.HandleFunc("DELETE /api/v1/admin/users/{id}", a.adminDeleteUser)

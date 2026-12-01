@@ -449,7 +449,7 @@ func (c *testClient) mustCreateEvent(input map[string]any) eventDTO {
 func validEventInput(title string, capacity int, publishAt *time.Time) map[string]any {
 	body := map[string]any{
 		"title":          title,
-		"banner_image":   "https://example.com/banner.jpg",
+		"banner_image":   "/uploads/banner.jpg",
 		"event_date":     "2099-06-15",
 		"start_time":     "18:00",
 		"end_time":       "20:00",

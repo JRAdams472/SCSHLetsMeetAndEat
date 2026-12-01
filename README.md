@@ -134,6 +134,8 @@ are recorded in `docs/phase-1-proof.md`.
 - The SQLite database lives in a named Docker volume (`meetandeat-sqlite-data`);
   it is not committed to git. See `docs/operations.md` for backup guidance.
 - OWASP-oriented controls (rate limiting, input validation, safe HTML rendering)
+- Append-only accountability log for every privileged account action, reviewable
+  by the superuser in the admin area
   are requirements for later implementation phases.
 
 ## Project links

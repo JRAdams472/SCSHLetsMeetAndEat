@@ -58,6 +58,23 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	action := "enable"
+	if *req.Disabled {
+		action = "disable"
+	}
+	// Audit first: if the record cannot be written, the state change must
+	// not happen either — an unaudited privilege action is worse than a
+	// failed request. The reverse ordering here can produce a phantom audit
+	// row if the update itself fails, which is noise rather than a hole.
+	if !a.writeAuditEvent(w, r, store.RoleAuditEvent{
+		ActorID:  admin.ID,
+		TargetID: id,
+		Action:   action,
+		OldRole:  target.Role,
+		NewRole:  target.Role,
+	}) {
+		return
+	}
 	user, err := a.store.DisableUser(r.Context(), id, *req.Disabled)
 	if err != nil {
 		if err == store.ErrLastSuperuser {
@@ -70,18 +87,23 @@ func (a *API) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if *req.Disabled {
 		_ = a.store.DeleteSessionsForUser(r.Context(), id)
 	}
-	action := "enable"
-	if *req.Disabled {
-		action = "disable"
-	}
-	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
-		ActorID:  admin.ID,
-		TargetID: id,
-		Action:   action,
-		OldRole:  target.Role,
-		NewRole:  target.Role,
-	})
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+// adminListAuditEvents serves GET /api/v1/admin/audit. The accountability
+// log is superuser-only: it records exactly who did what to whom, and even
+// the metadata (which member needed a reset, who was promoted) is sensitive
+// in a small community.
+func (a *API) adminListAuditEvents(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireSuperuser(w, r); !ok {
+		return
+	}
+	events, err := a.store.ListRoleAuditEventDetails(r.Context(), 200)
+	if err != nil {
+		storeError(w, err, "audit log not available")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
 }
 
 type adminRoleChangeRequest struct {
@@ -137,6 +159,25 @@ func (a *API) adminChangeUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	action := "demote"
+	if promoting {
+		action = "promote"
+	}
+	attestation := ""
+	if promoting {
+		attestation = req.AttestationMethod
+	}
+	// Audit-first, as with every privileged mutation: no audit row, no change.
+	if !a.writeAuditEvent(w, r, store.RoleAuditEvent{
+		ActorID:           superuser.ID,
+		TargetID:          id,
+		Action:            action,
+		OldRole:           target.Role,
+		NewRole:           req.Role,
+		AttestationMethod: attestation,
+	}) {
+		return
+	}
 	updated, err := a.store.ChangeUserRole(r.Context(), id, req.Role)
 	if err != nil {
 		if err == store.ErrLastSuperuser {
@@ -154,22 +195,6 @@ func (a *API) adminChangeUserRole(w http.ResponseWriter, r *http.Request) {
 			Method:     req.AttestationMethod,
 		})
 	}
-	action := "demote"
-	if promoting {
-		action = "promote"
-	}
-	attestation := ""
-	if promoting {
-		attestation = req.AttestationMethod
-	}
-	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
-		ActorID:           superuser.ID,
-		TargetID:          id,
-		Action:            action,
-		OldRole:           target.Role,
-		NewRole:           req.Role,
-		AttestationMethod: attestation,
-	})
 	// Privilege changes take effect immediately for every device the account
 	// is signed in on: all existing sessions are revoked.
 	_ = a.store.DeleteSessionsForUser(r.Context(), id)
@@ -352,18 +377,21 @@ func (a *API) adminResetLink(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "attestation_required", "confirm this member's identity first — record how you verified them, then issue the reset link")
 		return
 	}
+	// A reset link is a bearer credential for the account: record exactly
+	// who issued it and for whom — before the credential exists, so an
+	// unaudited link can never be minted.
+	if !a.writeAuditEvent(w, r, store.RoleAuditEvent{
+		ActorID:  operator.ID,
+		TargetID: target.ID,
+		Action:   "reset_link_issued",
+	}) {
+		return
+	}
 	raw, err := a.newStoreToken(r.Context(), target.ID, store.PurposePasswordReset, 24*time.Hour, &operator.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not create the reset link")
 		return
 	}
-	// A reset link is a bearer credential for the account: record exactly
-	// who issued it and for whom.
-	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
-		ActorID:  operator.ID,
-		TargetID: target.ID,
-		Action:   "reset_link_issued",
-	})
 	writeJSON(w, http.StatusOK, map[string]string{
 		"reset_url": strings.TrimRight(a.publicURL, "/") + "/reset-password?token=" + raw,
 	})
@@ -400,18 +428,21 @@ func (a *API) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "only a superuser can delete an administrator account")
 		return
 	}
-	cancelled, err := a.store.DeleteUser(r.Context(), id)
-	if err != nil {
-		storeError(w, err, "user not found")
-		return
-	}
-	_ = a.store.CreateRoleAuditEvent(r.Context(), store.RoleAuditEvent{
+	// Audit-first: an unaudited account deletion must never happen.
+	if !a.writeAuditEvent(w, r, store.RoleAuditEvent{
 		ActorID:  admin.ID,
 		TargetID: id,
 		Action:   "delete_account",
 		OldRole:  target.Role,
 		NewRole:  "",
-	})
+	}) {
+		return
+	}
+	cancelled, err := a.store.DeleteUser(r.Context(), id)
+	if err != nil {
+		storeError(w, err, "user not found")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deleted":                  true,
 		"upcomingSignupsCancelled": cancelled,

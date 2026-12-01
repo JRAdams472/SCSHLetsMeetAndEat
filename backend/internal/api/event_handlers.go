@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -204,7 +203,7 @@ func validateEventFields(req eventRequest) string {
 		return "location and host fields are too long"
 	}
 	if !validImageReference(req.BannerImage) {
-		return "banner image must be an HTTPS/HTTP URL or a site-relative path"
+		return "banner image must be an image uploaded to this site (a site-relative path)"
 	}
 	return ""
 }
@@ -214,6 +213,11 @@ func validClockTime(value string) bool {
 	return err == nil
 }
 
+// validImageReference accepts only site-relative paths. External image URLs
+// can never render — the Content-Security-Policy restricts images to the
+// site's own origin — so accepting them would silently produce broken
+// banners. Operators upload images through the upload endpoint and reference
+// the returned path.
 func validImageReference(value string) bool {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -222,11 +226,7 @@ func validImageReference(value string) bool {
 	if len(value) > 1000 {
 		return false
 	}
-	if strings.HasPrefix(value, "/") {
-		return !strings.HasPrefix(value, "//")
-	}
-	parsed, err := url.Parse(value)
-	return err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != ""
+	return strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//")
 }
 
 func isPubliclyVisible(event store.Event, now time.Time) bool {
