@@ -107,3 +107,12 @@ jobs:
           SESSION_SECRET: ci-placeholder-not-a-real-secret
           SITE_DOMAIN: ci-placeholder.example.org
         run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+
+      - name: Build production Caddy image
+        env:
+          SESSION_SECRET: ci-placeholder-not-a-real-secret
+          SITE_DOMAIN: ci-placeholder.example.org
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml build caddy
+
+      - name: Validate internal Caddy configuration
+        run: docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" meetandeat-caddy:local caddy validate --config /etc/caddy/Caddyfile

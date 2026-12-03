@@ -28,7 +28,7 @@ The product serves a senior community. It must favor readable text, strong contr
 
 ## Capabilities and Constraints
 
-Confirmed capability direction:
+Implemented MVP capabilities:
 
 - Public homepage with upcoming-events banner, calendar widget, and highlighted next event.
 - Fully responsive phone-usable public and admin experience.
@@ -64,18 +64,28 @@ Confirmed technical constraints:
 - Freeware/open-source utilities where practical; no paid utilities.
 - OWASP-oriented security controls and abuse/rate-limit protection.
 
-Undecided product facts:
+Decided implementation facts:
 
-- Production hosting and SMTP provider.
-- Exact email reminder schedule.
-- Whether images are primarily uploaded files, external URLs, or both.
-- Exact SMTP-off account verification and recovery procedure (must never
-  silently treat an unverified email address as owned).
+- Reminder emails are sent three days before an event and on the morning of
+  the event, using America/Los_Angeles time.
+- Event and content images are site-hosted uploads. External image URLs are
+  rejected so reading an event does not disclose visitor IP addresses to
+  third parties.
+- When email delivery is disabled, identity verification and recovery use the
+  documented operator-attested flow. An unverified email address is never
+  silently treated as owned.
+- Production deployment targets a VPS running Docker Compose. A separate
+  VPS-wide public Caddy terminates TLS and routes to this application's
+  secondary internal Caddy upstream over a dedicated Docker edge network.
+
+Still undecided operationally:
+
+- Exact VPS/provider, public domain, and SMTP relay/provider.
 
 ## Brand Commitments
 
 - Product name: **Lets Meet & Eat**.
-- Use the supplied green/purple Lets Meet & Eat logo as a primary brand asset.
+- Use the supplied green/purple Lets Meet & Eat logo as the source brand reference; the public header uses a crisp typographic interpretation so the name remains legible and professional.
 - Use the Sun City Shadow Hills logo respectfully as community identity, pulled from `https://www.scshca.com/`.
 - The visual direction may borrow familiar mainstream social-product usability patterns, but it is not a Facebook clone and must not use Facebook brand assets.
 - The interface must feel simple, trustworthy, and senior-friendly rather than clever or dense.
@@ -84,8 +94,16 @@ Undecided product facts:
 
 - Supplied Lets Meet & Eat logo: `assets/lets-meet-eat-logo.png`.
 - Sun City Shadow Hills logo copy: `assets/sun-city-shadow-hills-logo.png`.
-- Megaplan: `docs/megaplan.md`.
-- No implementation, user research, testimonials, event content, or proof assets exist yet. Future work must label demonstration content as synthetic and must not fabricate claims, users, traction, partnerships, or endorsements.
+- Original MVP megaplan: `docs/megaplan.md`.
+- Security release-gate plan: `docs/security-megaplan.md`.
+- Implementation and verification proof: `docs/phase-1-proof.md` through
+  `docs/phase-5-proof.md`, `docs/security-p1-proof.md` and
+  `docs/security-p3-proof.md` through `docs/security-p5-proof.md`, plus
+  browser screenshots under `docs/screenshots/`.
+- Final post-remediation launch review: `docs/launch-readiness-proof.md`.
+- No user research, testimonials, traction, partnerships, or endorsements are
+  claimed. Demonstration content must be labeled synthetic and must not be
+  presented as real resident activity.
 
 ## Product Principles
 

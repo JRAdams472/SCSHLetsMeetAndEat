@@ -59,6 +59,10 @@ type Config struct {
 	// PublicURL is the externally visible site address used to build links in
 	// verification and recovery emails.
 	PublicURL string
+	// SiteDomain is the public virtual host served by the outer edge proxy.
+	// Production startup requires it to match PublicURL so email links and the
+	// TLS virtual host cannot drift apart. Env: SITE_DOMAIN.
+	SiteDomain string
 	// SMTPHost, SMTPPort, SMTPUsername, SMTPPassword, SMTPFrom and SMTPTLSMode
 	// configure delivery. TLS mode is none | starttls | tls.
 	// Env: SMTP_HOST, SMTP_PORT (default 587), SMTP_USERNAME, SMTP_PASSWORD,
@@ -123,6 +127,7 @@ func Load() Config {
 		cfg.EmailEnabled = v
 	}
 	cfg.PublicURL = getenv("PUBLIC_URL", "http://localhost:13000")
+	cfg.SiteDomain = os.Getenv("SITE_DOMAIN")
 	cfg.SMTPHost = os.Getenv("SMTP_HOST")
 	cfg.SMTPPort = getenv("SMTP_PORT", "587")
 	cfg.SMTPUsername = os.Getenv("SMTP_USERNAME")

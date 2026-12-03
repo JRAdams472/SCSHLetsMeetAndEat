@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import SiteHeader from "./SiteHeader";
 import SiteFooter from "./SiteFooter";
 
@@ -26,10 +26,17 @@ describe("SiteHeader", () => {
     render(await SiteHeader({ currentPath }));
   }
 
-  it("shows both brand identities", async () => {
+  it("shows both brand identities with the community mark first", async () => {
     await renderHeader();
-    expect(screen.getByAltText(/Lets Meet & Eat club logo/)).toBeTruthy();
     expect(screen.getByAltText(/Sun City Shadow Hills community logo/)).toBeTruthy();
+    const brand = screen.getByRole("link", { name: "Lets Meet and Eat home" });
+    expect(brand).toBeTruthy();
+    expect(within(brand).getByText("Meet")).toBeTruthy();
+    expect(within(brand).getByText("Eat")).toBeTruthy();
+    expect(
+      screen.getByAltText(/Sun City Shadow Hills community logo/).compareDocumentPosition(brand) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("uses literal navigation labels", async () => {
