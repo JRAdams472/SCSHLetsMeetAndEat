@@ -1,349 +1,230 @@
 # Operations Guide
 
-Operational reference for running MeetAndEat locally. Everything is free and
-open-source; there are no paid services or external dependencies beyond Docker.
+Operational reference for running MeetAndEat locally and deploying it on a VPS.
+The application uses free and open-source infrastructure. A production SMTP
+relay is optional; the site can run with reminders disabled.
+
+## Architecture
+
+Local development uses Docker Compose with three services:
+
+```text
+browser -> frontend:13000 -> backend:8080
+                         -> Mailpit for captured email
+```
+
+Production uses a separate VPS-wide public Caddy plus this application's
+internal Caddy upstream:
+
+```text
+internet
+  -> VPS-wide public Caddy (public 80/443, TLS, virtual hosts)
+  -> meetandeat-caddy:80 on the private meetandeat-edge network
+  -> meetandeat-frontend:3000
+  -> meetandeat-backend:8080
+```
+
+MeetAndEat's internal Caddy is deliberately **not** the public edge. It does
+not publish host ports and does not terminate public TLS. It exists to keep
+application-specific request-size limits, rate limits, security headers, and
+client-IP forwarding packaged with the application.
+
+The outer VPS-wide Caddy is managed outside this repository. Its standard
+`reverse_proxy` behavior strips spoofed `X-Forwarded-*` input and appends the
+visitor address it observes. The internal Caddy trusts private edge-network peers only because the
+dedicated network is restricted to the outer Caddy and this internal upstream.
+It derives Caddy's canonical client IP and forwards it downstream as
+`X-Real-IP`.
 
 ## Environment variables
 
-All variables are documented in `.env.example`. Copy it to `.env` (never commit
-`.env`) and adjust as needed.
+All variables are documented in `.env.example`. Copy it to `.env` and never
+commit `.env`.
 
-| Variable             | Default (example)            | Purpose                                                        |
-| -------------------- | ---------------------------- | -------------------------------------------------------------- |
-| `ENVIRONMENT`        | `development`                | Runtime mode (`development` / `production`).                   |
-| `BACKEND_PORT`       | `8080`                       | Host port that maps to the backend container's port 8080.      |
-| `FRONTEND_PORT`      | `3000`                       | Host port for the Next.js frontend.                            |
-| `MAILPIT_UI_PORT`    | `8025`                       | Host port for the Mailpit web inbox.                           |
-| `MAILPIT_SMTP_PORT`  | `1025`                       | Host port for Mailpit's SMTP listener (manual testing only).   |
-| `DATABASE_PATH`      | `/data/meetandeat.db`        | SQLite file path **inside** the backend container.             |
-| `SESSION_SECRET`     | _(placeholder — must set)_   | Reserved for signing login sessions. Must be a long random string; production startup rejects missing values under 32 characters.     |
-| `RATE_LIMIT_GLOBAL_RPS` / `RATE_LIMIT_GLOBAL_BURST` | `20` / `40` | Per-client-IP token bucket applied to every request. |
-| `RATE_LIMIT_AUTH_RPS` / `RATE_LIMIT_AUTH_BURST` | `0.1` / `5` | Strictest bucket, applied to `/api/v1/auth/*` to slow password guessing. One try per 10 seconds sustained. |
-| `RATE_LIMIT_MUTATION_RPS` / `RATE_LIMIT_MUTATION_BURST` | `1` / `10` | Bucket for non-auth API mutations (event edits, signups, content). |
-| `EMAIL_ENABLED`      | `true` (local)               | Master switch for reminder delivery. Set `false` when the host blocks outbound SMTP — the site works fully without it. |
-| `SMTP_HOST`          | `mailpit`                    | SMTP server the backend sends mail through.                    |
-| `SMTP_PORT`          | `1025`                       | SMTP port (`587` typical for real relays, `465` for implicit TLS). |
-| `SMTP_TLS_MODE`      | `none` (local)               | `none` for Mailpit, `starttls` for port 587, `tls` for port 465. |
-| `SMTP_USERNAME` / `SMTP_PASSWORD` | empty      | Optional SMTP auth for real relays.                            |
-| `SMTP_FROM`          | `no-reply@meetandeat.local`  | Sender address for outgoing mail.                              |
-| `EMAIL_WORKER_INTERVAL_SECONDS` | `60`          | How often the queue is polled.                                 |
-| `TRUSTED_PROXIES`    | `172.16.0.0/12`              | Proxy IPs/CIDRs whose X-Forwarded-For is trusted for rate limiting. |
-| `SITE_DOMAIN`        | _(production only)_          | Public domain Caddy serves and certificates are issued for.    |
-| `NEXT_PUBLIC_API_URL`| `http://localhost:8080`      | Browser-facing backend URL, used by the frontend in later phases. |
+| Variable | Default/example | Purpose |
+| -------- | --------------- | ------- |
+| `ENVIRONMENT` | `development` | Runtime mode: `development` or `production`. |
+| `BACKEND_PORT` | `18080` | Local host port for the backend container. Not published in production. |
+| `FRONTEND_PORT` | `13000` | Local host port for the frontend. Not published in production. |
+| `MAILPIT_UI_PORT` | `8025` | Local Mailpit web inbox port. |
+| `MAILPIT_SMTP_PORT` | `1025` | Local Mailpit SMTP port. |
+| `DATABASE_PATH` | `/data/meetandeat.db` | SQLite file path inside the backend container. |
+| `UPLOADS_DIR` | `/data/uploads` default | Uploaded-image directory inside the data volume. |
+| `SESSION_SECRET` | placeholder | Backup encryption passphrase. Required; production rejects values under 32 characters. |
+| `RATE_LIMIT_GLOBAL_RPS` / `RATE_LIMIT_GLOBAL_BURST` | `20` / `40` | Backend per-client-IP token bucket for every request. |
+| `RATE_LIMIT_AUTH_RPS` / `RATE_LIMIT_AUTH_BURST` | `0.1` / `5` | Strict backend bucket for credential-bearing auth endpoints. |
+| `RATE_LIMIT_MUTATION_RPS` / `RATE_LIMIT_MUTATION_BURST` | `1` / `10` | Backend bucket for non-auth API mutations. |
+| `EMAIL_ENABLED` | `true` locally | Master switch for verification/recovery/reminder delivery. Set `false` when SMTP is unavailable. |
+| `PUBLIC_URL` | `http://localhost:13000` | Public site origin used in email links. Production requires HTTPS and must match `SITE_DOMAIN`. |
+| `SITE_DOMAIN` | empty locally | Public virtual host, for example `meetandeat.example.org`. Required in production. |
+| `SMTP_HOST` | `mailpit` locally | SMTP server. Required in production when `EMAIL_ENABLED=true`. |
+| `SMTP_PORT` | `1025` locally | SMTP port (`587` for submission, `465` for implicit TLS). |
+| `SMTP_TLS_MODE` | `none` locally | `none`, `starttls`, or `tls`. |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | empty | Optional SMTP relay credentials. |
+| `SMTP_FROM` | `no-reply@meetandeat.local` | Sender address. Required in production when email is enabled. |
+| `EMAIL_WORKER_INTERVAL_SECONDS` | `60` | Email queue polling interval. |
+| `TRUSTED_PROXIES` | `172.16.0.0/12` | Proxy IPs/CIDRs whose forwarded client identity is trusted. Required and validated in production. |
 
-Compose-required variables: `SESSION_SECRET` is **required** — compose will fail
-with a clear error if it is missing. Everything else has a safe default.
+Production startup fails closed when required configuration is missing or
+contradictory: short `SESSION_SECRET`, insecure/local `PUBLIC_URL`, mismatched
+`SITE_DOMAIN`, missing/invalid trusted proxies, leftover
+`BOOTSTRAP_ADMIN_EMAIL`, or incomplete SMTP settings while email is enabled.
 
-Inside the frontend container, `API_INTERNAL_URL=http://backend:8080` is set
-automatically by compose for server-side container-to-container calls in later
-phases; it is not user-configurable.
+## Local development
 
-## Ports
+```bash
+cp .env.example .env
+# edit SESSION_SECRET
+docker compose up --build
+```
 
-| Host port | Service          | Notes                                        |
-| --------- | ---------------- | -------------------------------------------- |
-| 3000      | Frontend         | Next.js web UI.                              |
-| 8080      | Backend          | Go API; health at `GET /healthz`.             |
-| 8025      | Mailpit web UI   | Inspect captured email here.                 |
-| 1025      | Mailpit SMTP     | Mostly internal; exposed for manual testing. |
+Local URLs:
 
-## Mailpit (local email)
+| Service | URL |
+| ------- | --- |
+| Frontend | http://localhost:13000 |
+| Backend health | http://localhost:18080/healthz |
+| Mailpit inbox | http://localhost:8025 |
 
-[Mailpit](https://mailpit.axllent.com/) captures all outgoing email so nothing
-is ever really sent in development. Open http://localhost:8025 to read mail the
-backend sends (signup confirmations, reminders in later phases). No
-authentication is needed locally. The API endpoint
-`http://localhost:8025/api/v1/info` backs the container healthcheck.
+Mailpit captures all local outgoing email. Nothing leaves the machine.
+
+Useful commands:
+
+```bash
+docker compose config
+docker compose up -d --build
+docker compose ps
+docker compose logs -f backend
+docker compose down
+docker compose down -v   # deletes the SQLite data volume — DATA LOSS
+```
 
 ## Data volume and SQLite
 
 SQLite data lives in the named Docker volume `meetandeat-sqlite-data`, mounted
-at `/data` inside the backend container. The database file is
-`/data/meetandeat.db` (i.e. `DATABASE_PATH`).
+at `/data` inside the backend container. Uploads live beside the database in
+`/data/uploads` unless `UPLOADS_DIR` is set otherwise.
 
 - The volume survives `docker compose down` and container rebuilds.
-- `docker compose down -v` **deletes the volume and all data** — avoid unless a
-  reset is intended.
-- `*.db` files are gitignored; no database file should ever be committed.
-
-### Backup note
-
-Because the database is a single file, backup is a file copy — but never copy
-the file while it is being written. Safe options:
-
-```bash
-# Option 1: stop the backend, then copy out of the volume
-docker compose stop backend
-docker run --rm -v meetandeat-sqlite-data:/data -v "$PWD/backups:/backup" \
-  alpine cp /data/meetandeat.db "/backup/meetandeat-$(date +%Y%m%d-%H%M%S).db"
-docker compose start backend
-```
-
-```bash
-# Option 2 (preferred once implemented): use SQLite's online backup
-# or `.backup` command via the sqlite3 CLI inside the backend container.
-```
-
-Restore is the reverse: stop the backend, copy the backup file into the volume
-as `meetandeat.db`, restart.
+- `docker compose down -v` deletes the volume and all data.
+- Database files are gitignored and must never be committed.
+- The deployment is single-replica; do not copy a development database into
+  production.
 
 ## Encrypted backups
 
 Backups are encrypted at rest with age in passphrase mode, keyed by
-`SESSION_SECRET` — that variable's documented purpose. (Login sessions are
-random server-side tokens stored hashed and need no signing key.) SQLite
-itself is not encrypted; the backup file is the encrypted artifact, safe to
-copy off-site. Without `SESSION_SECRET` it is unrecoverable noise.
+`SESSION_SECRET`. SQLite itself is not encrypted; the backup file is the
+encrypted artifact and is safe to copy off-site. Without `SESSION_SECRET`, the
+backup is unrecoverable noise.
 
-Create a backup against the live container — SQLite's online snapshot means
-no downtime:
+Create a backup against the live container:
 
 ```bash
-docker compose exec backend backup
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T backend backup
 ```
 
-Backups land in `backups/` inside the data volume as
-`backup-<timestamp>.tar.gz.age`, each containing the database snapshot and
-all uploaded images. Retention is enforced automatically: only the newest
-7 backups are kept (a week of daily runs). Schedule daily with host cron:
+Backups are written inside the data volume under `backups/` as
+`backup-<timestamp>.tar.gz.age`. Each archive contains a consistent SQLite
+online snapshot plus uploaded images. Seven backups are retained, suitable for
+a week of daily runs.
 
+Example host cron entry:
+
+```cron
+0 3 * * * cd /opt/meetandeat && docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T backend backup
 ```
-0 3 * * * cd /opt/meetandeat && docker compose exec -T backend backup
-```
 
-Copy the encrypted files off-site with whatever you already trust (rsync,
-object storage) — they are ciphertext.
-
-### Restore testing and disaster recovery
+The cron line alone does **not** provide off-site protection. Copy the encrypted
+`backup-*.tar.gz.age` files to separate storage and protect the copy's access
+credentials. Test restoration before launch and after any operational change.
 
 Always test restores in an isolated environment, never over the live volume:
 
 ```bash
-# inside a throwaway container or local checkout with SESSION_SECRET set
-restore -backup backup-20240101-030000.tar.gz.age -dest /tmp/restore-test
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T backend \
+  restore -backup /data/backups/<backup-file> -dest /tmp/restore-test
 ```
 
-The restore produces `meetandeat.db` and `uploads/` in the destination.
-Point a test compose stack at the restored directory and confirm sign-in,
-events, and images before trusting the backup. After a suspected compromise,
-rotate `SESSION_SECRET`, force sign-out-everywhere for privileged accounts,
-and reset admin passwords — a restored backup contains the old password
-hashes and is only as safe as the passphrase protecting it.
+The restore produces `meetandeat.db` and `uploads/` in the destination. Point a
+test stack at the restored data and confirm sign-in, events, images, and admin
+access before trusting the backup. After a suspected compromise, revoke sessions
+and rotate passwords/secrets; a restored backup contains older credentials.
 
-## Privacy and data retention
+## Retention and privacy
 
-- **Account deletion:** members can delete their own account at
-  Account security → Delete your account (password required). Administrators
-  can delete member accounts from the Members list; only a superuser can
-  delete an administrator. Deletion cancels the member's upcoming signups so
-  the spots free up, removes their sessions, passkeys, and personal details,
-  and leaves past-event signups only as anonymous counts.
-- **Reminder emails:** purged 90 days after sending by the hourly janitor.
-- **Session IP/browser records:** deleted with the session itself — at
-  expiry, sign-out, or the hourly expired-session sweep.
-- **Audit records** of role changes, account deletions, and password-reset
-  issuance are kept indefinitely: they are the security log and contain no
-  content data. The superuser reviews them in the admin area under
-  **Accountability log** (also at `GET /api/v1/admin/audit`). Records are
-  written *before* the action they describe, so an unaudited privileged
-  action can never happen silently — if the audit write fails, the action
-  fails too.
+- Sent reminder-email records are purged 90 days after sending.
+- Session IP/browser records disappear when sessions expire, are revoked, or
+  are swept.
+- Audit records for role changes, account deletions, passkey changes, and
+  reset-link issuance are kept indefinitely as the security accountability log.
+  They are visible only to the superuser in the admin area.
+- Audit rows are written before the privileged action they describe. If the
+  audit write fails, the action fails instead of proceeding unaudited.
 
 ## Scaling constraint: one replica only
 
-The deployment is deliberately a **single container replica**. Several
-controls live in process memory — the per-IP rate limiter buckets and
-authentication counters — and reminder scheduling assumes one email worker.
-Running more than one replica behind a load balancer would silently weaken
-rate limits (each replica would enforce its own budget) and duplicate
-reminder emails. The site is small enough that this is the correct trade-off;
-if growth ever demands horizontal scaling, the rate limiter and email worker
-must first move to shared state.
+The deployment is deliberately a single container replica. Several controls
+live in process memory — rate-limit buckets, authentication counters, passkey
+ceremony state — and reminder scheduling assumes one email worker. Running more
+than one replica behind a load balancer would weaken throttling and duplicate
+reminders. Horizontal scaling requires moving that state to shared storage
+first.
 
-## Host perimeter
+## Production deployment
 
-- The production overlay publishes only Caddy on 80/443; backend and
-  frontend ports are container-internal. Confirm with
-  `docker compose -f docker-compose.yml -f docker-compose.prod.yml config`.
-- Firewall: allow inbound 80/443 only (plus your SSH port, ideally
-  key-only). Everything outbound is fine to allow apart from SMTP if email
-  is disabled.
-- Patch cadence: apply OS security updates weekly; rebuild application
-  images when Dependabot opens dependency PRs — CI runs govulncheck and
-  npm audit on every change and fails on known-vulnerable dependencies.
-- Secret rotation: rotate `SESSION_SECRET` and SMTP credentials after any
-  suspected compromise or operator change. Rotating `SESSION_SECRET` makes
-  older backups undecryptable — keep the previous passphrase archived
-  offline until those backups age out.
+### 1. Prepare the VPS
 
-## Superuser provisioning and administrator appointments
-
-There is no web path to any privileged role. Registration always creates an
-ordinary member, and the application **refuses to start** if the retired
-`BOOTSTRAP_ADMIN_EMAIL` variable is still present in the environment.
-
-## Account verification and password recovery
-
-**Email verification.** New members receive a verification email when email
-delivery is enabled; sign-in is blocked until the address is verified. When
-email is disabled, verification happens in person instead: an administrator
-or the superuser opens Members in the admin area and uses **Confirm identity**
-on the member's row after verifying them face to face. This never marks the
-mailbox itself as verified — it records that the person is who they say they
-are, which is what sign-in requires when email cannot.
-
-**Password reset.** With email enabled, members use "Forgot your password?"
-on the sign-in page; the link works once and expires after one hour, and a
-successful reset signs out every device. When email is disabled — or the
-member simply cannot find the email — use operator-assisted recovery:
-
-1. Meet the member in person (or verify them another way you trust) and
-   press **Confirm identity** on their row. This is required: the site will
-   not issue a reset link for a member whose identity has never been
-   confirmed, and the button stays disabled until you do.
-2. Press **Reset link** on their row.
-3. Copy the one-time link shown and hand it to the member directly — read it
-   out, write it down for them, or type it into their device together.
-4. The link works exactly once within 24 hours. Never send it through a
-   channel someone else might read.
-
-Every reset link issued is recorded in the audit log with the operator and
-the member. Reset links only exist for ordinary members: an administrator or
-superuser who loses access recovers through the offline path below, never
-through a link another person can see.
-
-**Passkeys for administrators.** Admin and superuser accounts must set up a
-passkey (fingerprint, face, or device PIN) before the admin area opens, and
-verify it once per sign-in. They manage passkeys at **Account security**
-(`/account/security`). A privileged account cannot delete its last passkey.
-
-Adding a passkey beyond the first requires verifying one of the existing
-passkeys first. This is what stops someone who merely knows the password
-from adding their own device. If every passkey device is lost, the recovery
-path is: an administrator or the superuser confirms the member's identity in
-person (**Confirm identity**), after which the member can enroll a
-replacement within 30 days.
-
-### Roles
-
-| Role | What they can do |
-| ---- | ---------------- |
-| `member` | Sign in, browse and sign up for events. |
-| `admin` | Everything a member can do, plus manage events, pages, and members (enable/disable ordinary members). |
-| `superuser` | Everything an admin can do, plus appoint and remove administrators. The only role that can disable an administrator account. |
-
-### Provisioning the first superuser (one-time, offline)
-
-Run this while the public site is closed — during initial deployment, before
-opening registration. The command writes directly to the target deployment's
-database volume; never copy a development database into production instead.
+- Point DNS for the chosen domain at the VPS.
+- Firewall inbound access to ports 80 and 443 only, plus SSH (prefer key-only).
+  Do not publish backend, frontend, database, or internal Caddy ports.
+- Apply OS security updates weekly.
+- Create the dedicated edge network once:
 
 ```bash
-# Build the provisioner (on the deployment host or in the backend image context)
-cd backend && go build -o provision-superuser ./cmd/provision-superuser
-
-# Run it against the deployment's persistent database file.
-# The password is entered at a hidden prompt — never as a flag or in the
-# environment, so it cannot end up in shell history or .env files.
-./provision-superuser   -db /path/to/sqlite-volume/meetandeat.db   -email you@example.org   -name "Your Name"
+docker network create meetandeat-edge
 ```
 
-Inside Docker, run it in a temporary container attached to the data volume
-while the backend is stopped:
+### 2. Configure the outer VPS-wide Caddy
+
+The outer Caddy is outside this repository. It terminates public TLS and routes
+the MeetAndEat virtual host to `meetandeat-caddy:80` through `meetandeat-edge`.
+
+Start with `deploy/outer-caddy.example.conf`:
+
+```caddy
+meetandeat.example.org {
+	reverse_proxy meetandeat-caddy:80
+}
+```
+
+Requirements for the outer proxy:
+
+1. Its container must join the external `meetandeat-edge` network. Sibling
+   application containers must not join this network; use separate dedicated
+   edge networks for other applications.
+2. It must use Caddy's normal `reverse_proxy` behavior rather than copying
+   visitor-supplied forwarding headers.
+3. It should pass the original `Host` header, which standard Caddy
+   `reverse_proxy` behavior does.
+4. It should route only the chosen public hostname to this application.
+
+### 3. Configure production `.env`
+
+Minimum email-disabled example:
 
 ```bash
-docker compose stop backend frontend caddy 2>/dev/null
-docker run --rm -it   -v scshletsmeetandeat_sqlite-data:/data   --entrypoint provision-superuser   meetandeat-backend   -db /data/meetandeat.db -email you@example.org -name "Your Name"
-```
-
-The command is one-shot: it refuses to run when a superuser already exists or
-the email address is already registered. Afterwards:
-
-1. Sign in as the superuser and appoint administrators from **Members**
-   administration. Each appointment requires recording how the member's
-   identity was verified out of band (in person, phone, or video call).
-2. Store the superuser password in the club's credential safe. It is not
-   recoverable from the database — only replaceable by direct database
-   surgery while the site is offline.
-
-### Rules enforced by the application
-
-- Only the superuser can promote a member to administrator or demote one,
-  and every change is written to an append-only audit log with the
-  attestation method. Role changes require the superuser's second factor
-  just like every other privileged operation.
-- Promoting or demoting immediately revokes all of the affected account's
-  sessions on every device.
-- The last active superuser can never be demoted or disabled — the site can
-  never be left without a way to appoint administrators.
-- Ordinary admins cannot disable or re-enable administrator accounts.
-
-## Security baseline
-
-- **Secrets**: `.env`, `.devin/*.local.json`, and credential files are
-  gitignored. `.env.example` ships placeholders only. CI requires no secrets.
-- **SESSION_SECRET**: long random string per environment; never shared or
-  committed. Production startup rejects missing values under 32 characters.
-  Rotate if ever exposed.
-- **Email**: in development all mail is captured locally by Mailpit; nothing
-  leaves the machine. A real SMTP provider is a later deployment decision.
-- **Database**: file-backed SQLite inside a container volume, not network
-  exposed. No database port is published.
-- **Application controls** include security headers, a conservative in-memory
-  per-IP rate limiter, stricter per-IP buckets for authentication and API
-  mutations, bcrypt password hashing, server-side expiring sessions, HttpOnly
-  SameSite cookies, per-session CSRF tokens, disabled-user checks on every
-  authenticated request, role checks server-side, parameterized SQL, input
-  validation, and sanitized Markdown rendering. SMTP sending/background email
-  delivery remains Phase 5 work.
-- **Dependencies**: backend and frontend images should run as non-root users
-  and be rebuilt regularly to pick up base-image security fixes.
-
-## Verification (phase 1 acceptance)
-
-This section is the small verification addendum for phase 1. Full proof results
-belong in `docs/phase-1-proof.md` (populated when verification actually runs —
-no fabricated results).
-
-Acceptance criteria for phase 1:
-
-1. `docker compose config` validates cleanly. _(Validated during scaffold; see
-   phase-1-proof.md.)_
-2. `docker compose up --build` starts all services (backend, frontend, mailpit)
-   once `backend/Dockerfile` and `frontend/Dockerfile` exist.
-3. `curl http://localhost:8080/healthz` succeeds.
-4. `http://localhost:3000` renders a styled shell page.
-5. No secrets are committed to git.
-
-Quick local check: `scripts/verify.sh` (Git Bash/macOS/Linux) or
-`scripts\verify.cmd` (Windows).
-
-
-## Email reminders (Phase 5)
-
-Signed-up members receive two reminders per event: one three days before and
-one on the morning of the event. Reminders are queued in the database when a
-member signs up (and reconciled when they cancel), then delivered by a
-background worker that polls the queue once a minute.
-
-**Email is opt-in and degrades gracefully.** Many VPS providers block outbound
-SMTP ports (25/587/465) by default — often you must open a support ticket to
-unblock them. If the host cannot send mail:
-
-```
+ENVIRONMENT=production
+SITE_DOMAIN=meetandeat.example.org
+PUBLIC_URL=https://meetandeat.example.org
+SESSION_SECRET=replace-with-a-long-random-string-at-least-32-characters
 EMAIL_ENABLED=false
+TRUSTED_PROXIES=172.16.0.0/12
 ```
 
-The site then works fully without reminders: signups, capacity, and every
-other feature are unaffected. The admin dashboard shows the email state either
-way — on or off, how many reminders are waiting, sent, or failed — so nothing
-fails silently. If reminders are queued while email is off, they are still
-delivered when email is later turned on (unless their time has long passed;
-workers only send jobs as they come due).
+If email is enabled, also configure valid SMTP settings:
 
-For production with a real relay, configure for example:
-
-```
+```bash
 EMAIL_ENABLED=true
 SMTP_HOST=smtp-relay.example.com
 SMTP_PORT=587
@@ -353,91 +234,221 @@ SMTP_PASSWORD=your-password
 SMTP_FROM=club@your-domain.org
 ```
 
-Use `SMTP_TLS_MODE=tls` with port 465 for implicit-TLS providers. Locally,
-Mailpit captures everything at http://localhost:8025 — no real mail is sent.
+Use `SMTP_TLS_MODE=tls` with port 465 for implicit-TLS providers. Many VPS
+providers block outbound SMTP by default; if yours does, either use a relay
+that works or set `EMAIL_ENABLED=false`. The site remains functional without
+reminders, and the admin dashboard shows the email state.
 
-**Retry behavior.** A failed delivery is retried on later passes; after 3
-attempts the job is marked failed with the error visible in the database and
-counted on the dashboard. Repeated failures almost always mean the host blocks
-outbound SMTP or the relay credentials are wrong.
+### 4. Build and start
 
-## Production deployment with Caddy (Phase 5)
+From the repository checkout on the VPS:
 
-`docker-compose.prod.yml` overlays the development stack with a Caddy reverse
-proxy that provides automatic HTTPS (Let's Encrypt certificates are provisioned
-and renewed by Caddy itself — no certbot, no cron):
-
-```
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
 ```
 
-Required `.env` additions for production:
+Expected production exposure:
 
-- `SITE_DOMAIN` — the public domain, e.g. `meetandeat.example.org`. DNS must
-  point at the host before certificates can be issued.
-- `SESSION_SECRET` — a long random string (required everywhere).
-- Working SMTP settings, or `EMAIL_ENABLED=false`.
+- Outer VPS-wide Caddy publishes public 80/443.
+- MeetAndEat backend publishes no host port.
+- MeetAndEat frontend publishes no host port.
+- MeetAndEat internal Caddy publishes no host port and listens only on the
+  private edge/application networks.
+- Mailpit is not part of the production stack.
 
-The production overlay removes the public backend/frontend port mappings and
-Mailpit: the only public entrypoint is Caddy on ports 80/443.
+### 5. Validate the internal Caddy configuration
 
-## Edge protection and client identity (security phase 3)
+CI builds and validates it. On the VPS, after editing `deploy/Caddyfile`, run:
 
-The production Caddy is a custom build (`deploy/Dockerfile.caddy`) adding the
-`caddy-ratelimit` module, pinned to an exact commit. At the edge it enforces:
+```bash
+docker run --rm \
+  -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  meetandeat-caddy:local \
+  caddy validate --config /etc/caddy/Caddyfile
+```
 
-- **Body size**: requests over 10 MB are rejected with 413 before the
-  application ever reads them.
-- **Rate limits**: a generous per-visitor zone (300 requests/minute) plus a
-  strict zone for authentication POSTs (12/minute), keyed on the real visitor
-  address, so floods are absorbed before they reach the application.
+Then recreate or reload the service through Compose.
 
-Client-IP identity is canonical end to end. Caddy **overwrites** `X-Real-IP`
-with the address it observes on every request — a visitor cannot inject or
-influence it. The Next.js proxy and server-side rendering forward only that
-header's value to the backend as `X-Forwarded-For` and never copy
-visitor-supplied forwarding headers. The backend walks the chain
-right-to-left skipping trusted proxy entries, so injected entries to the left
-are never reached. Directly exposing the frontend or backend ports to the
-internet in production is **unsupported**: it bypasses the edge entirely and
-lets visitors supply their own rate-limit identity.
+### 6. Verify the real deployment before opening registration
 
-Application-layer abuse controls in the backend itself:
+Check at minimum:
 
-- **Bounded rate-limit buckets**: per-IP limiter memory is capped and idle
-  entries are swept, so spraying distinct source addresses cannot exhaust
-  memory.
-- **Per-account login throttling**: after 5 failed password attempts against
-  one address within 10 minutes, attempts are spaced at least 30 seconds
-  apart — distributed guessing is bounded even when no single IP trips a
-  limit. A correct sign-in clears the slate; it is a slowdown, never a
-  lockout.
-- **Bounded bcrypt concurrency**: at most 4 simultaneous password hash/verify
-  operations; login attempts beyond that fail fast with 503 instead of
-  queueing CPU work.
-- **Session hygiene**: at most 10 concurrent sessions per account (oldest are
-  evicted, never the newest), members can review and revoke their sessions at
-  `/account/security`, "sign out all other devices" is one click, and expired
-  sessions are swept hourly.
+- HTTPS certificate and redirect behavior on the real domain.
+- Response headers include CSP, `X-Frame-Options: DENY`, `nosniff`, and HSTS.
+- `docker compose ... ps` shows healthy services.
+- No backend/frontend/internal-Caddy host ports are published.
+- Sign-in, registration, verification, reset, event signup, cancellation, and
+  admin workflows work through the public domain.
+- Rate limiting keys on distinct visitor IPs rather than one shared proxy IP.
+- SMTP-on or SMTP-off flows match the configured decision.
+
+## Superuser provisioning and administrator appointments
+
+There is no web path to any privileged role. Registration always creates an
+ordinary member, and the application refuses to start if the retired
+`BOOTSTRAP_ADMIN_EMAIL` variable is present.
+
+### Roles
+
+| Role | What they can do |
+| ---- | ---------------- |
+| `member` | Sign in, browse events, sign up for events, manage their own account. |
+| `admin` | Everything a member can do, plus manage events, pages, images, and ordinary members. |
+| `superuser` | Everything an admin can do, plus appoint/remove administrators, act on privileged accounts, and review the accountability log. |
+
+### Provision the first superuser
+
+Run this while the public site is closed during initial deployment. The command
+writes directly to the production volume; never copy a development database into
+production.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml stop backend frontend caddy 2>/dev/null
+docker run --rm -it \
+  -v meetandeat-sqlite-data:/data \
+  --entrypoint provision-superuser \
+  meetandeat-backend:local \
+  -db /data/meetandeat.db -email you@example.org -name "Your Name"
+```
+
+The password is entered at a hidden prompt. The provisioner is one-shot: it
+refuses to run when a superuser already exists or the email address is already
+registered. Afterwards:
+
+1. Start the stack again.
+2. Sign in as the superuser.
+3. Enroll the superuser passkey before using the admin area.
+4. Register or identify the separate administrator account.
+5. Verify that person's identity out of band and promote them in Members
+   administration. Promotion requires recording how identity was verified.
+6. Store the superuser password in the club's credential safe.
+
+### Role rules enforced by the application
+
+- Only the superuser can promote or demote administrators.
+- The web never grants the superuser role.
+- Privileged role changes require a passkey-verified session.
+- Promoting or demoting revokes all existing sessions for the affected account.
+- The last active superuser cannot be demoted, disabled, or deleted.
+- Ordinary admins cannot disable or re-enable administrator accounts.
+
+## Account verification and password recovery
+
+**Email verification.** When email is enabled, new members receive a
+verification email and cannot sign in until the address is verified.
+
+**Email-disabled verification.** When email is disabled, an administrator or
+superuser verifies the member out of band and uses **Confirm identity** in
+Members administration. This records identity attestation; it does not falsely
+mark the mailbox itself as verified.
+
+**Password reset with email.** Members use "Forgot your password?". Links are
+single-use, expire after one hour, and sign out every device after use.
+
+**Password reset without email.** Use operator-assisted recovery:
+
+1. Verify the member's identity in person or another trusted way.
+2. Press **Confirm identity** on their row.
+3. Press **Reset link** on their row.
+4. Give the one-time link directly to the member. Never send it through a
+   channel another person might read.
+
+Operator reset links are audited, work once, expire after 24 hours, and are
+never available for administrator or superuser accounts.
+
+**Passkeys.** Admin and superuser accounts must enroll and verify a passkey
+before using privileged areas. Members may use passkeys optionally. Adding a
+passkey beyond the first requires an existing-passkey verification or a recent
+operator identity attestation.
+
+## Email reminders
+
+Signed-up members receive two reminders per event: one three days before and
+one on the morning of the event, using America/Los_Angeles time. Reminders are
+queued in the database and delivered by a background worker once a minute.
+
+Failed deliveries retry; after three attempts the job is marked failed and the
+failure count is visible on the admin dashboard. If email is disabled, queued
+reminders remain visible and later eligible jobs can be delivered if email is
+enabled again.
+
+## Security baseline
+
+- `.env`, credentials, databases, and local runtime state are gitignored.
+- Production startup validates fail-closed configuration.
+- No public privileged bootstrap path exists.
+- SQL access is parameterized.
+- Passwords use bcrypt; breached/common passwords are rejected.
+- Sessions are random server-side tokens stored hashed, expire, are capped per
+  account, and can be reviewed/revoked by the member.
+- Cookies are HttpOnly, SameSite, and Secure in production.
+- Authenticated mutations require session CSRF tokens; unauthenticated auth
+  forms require pre-session double-submit tokens.
+- State-changing API requests require JSON content type and same-origin
+  browser metadata where present.
+- Disabled-user restrictions are enforced on every authenticated request.
+- Role checks are server-side; privileged endpoints require passkey-verified
+  sessions.
+- Markdown is rendered to sanitized HTML; external Markdown images are removed.
+- Uploaded images are type-sniffed, size-limited, randomly named, and served
+  with restrictive headers.
+- Rate limiting exists at the internal Caddy and backend layers, with bounded
+  memory and bounded concurrent bcrypt work.
+- Personal-data API responses are marked no-store through the frontend proxy.
+- CI runs dependency vulnerability checks, tests, lint, build, Compose
+  validation, and internal Caddy validation.
+
+## Pre-launch checklist
+
+Complete these on the real VPS before opening registration:
+
+- [ ] DNS points to the VPS and the outer Caddy serves the correct hostname.
+- [ ] Outer Caddy uses normal non-spoofable reverse-proxy forwarding and routes only the intended host.
+- [ ] Production `.env` has a strong unique `SESSION_SECRET` and no
+      `BOOTSTRAP_ADMIN_EMAIL`.
+- [ ] `SITE_DOMAIN` exactly matches the `PUBLIC_URL` host.
+- [ ] Email decision is explicit: working SMTP or `EMAIL_ENABLED=false`.
+- [ ] Production Compose starts healthy with only the outer public Caddy
+      exposed on 80/443.
+- [ ] HTTPS, HSTS, CSP, frame denial, secure cookies, and no-store private
+      responses are verified through the public domain.
+- [ ] First superuser is provisioned offline against the production volume.
+- [ ] Superuser passkey is enrolled; a separate verified admin is appointed.
+- [ ] Admin recovery and member recovery have been rehearsed.
+- [ ] Registration, verification, sign-in, reset, signup, cancellation, and
+      admin event management are tested through the public domain.
+- [ ] Encrypted backup creation succeeds, isolated restore succeeds, encrypted
+      backups are copied off-site, and the backup schedule is installed.
+- [ ] Incident operators know how to revoke sessions and rotate secrets.
+- [ ] Final owner sign-off is recorded before public registration opens.
 
 ## Verification commands
 
 Backend:
 
-```
+```bash
 cd backend
-go test ./... -cover
+gofmt -l .
 go vet ./...
+go test ./... -cover
 ```
 
 Frontend:
 
-```
+```bash
 cd frontend
-npm test
 npm run lint
+npm run test:coverage
 npm run build
 ```
 
-Full stack: `docker compose up -d --build` then browse http://localhost:13000
-(or whichever `FRONTEND_PORT` is configured).
+Compose and Caddy:
+
+```bash
+docker compose config --quiet
+SITE_DOMAIN=example.org docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.prod.yml build caddy
+docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" meetandeat-caddy:local caddy validate --config /etc/caddy/Caddyfile
+```

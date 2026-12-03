@@ -13,7 +13,7 @@ Lets Meet & Eat should feel like the lifestyle websites seniors in these communi
 
 The product serves a senior community, so clarity outranks visual cleverness. Text must be large enough to read comfortably, controls must look like controls, navigation must stay predictable, and administrative forms must use plain language. There will not be a separate phone app, so the responsive website is the phone experience. Pages use the full width of large screens — no cramped centered columns — while prose measure stays readable.
 
-The supplied Lets Meet & Eat logo and the Sun City Shadow Hills logo appear on white backing plates in the cyan header, keeping both brand marks legible without recoloring the artwork.
+The Sun City Shadow Hills logo leads at the far left of a single white co-brand plate in the cyan header. The supplied Lets Meet & Eat bitmap remains the source brand reference, but the header does not rely on its small artwork: the club identity is rebuilt as a crisp typographic lockup in Nunito, using a contrast-safe deepened green, club purple, and a circular ampersand plate motif. This keeps the community mark first while making the club name legible and professional at desktop and phone sizes.
 
 **Key Characteristics:**
 
@@ -35,6 +35,9 @@ The palette strategy is a light cool-gray canvas with white surfaces, bright cya
 - **Ocean Deep** (`#015A83`): hover/active state for ocean actions.
 - **Deepwater** (`#0C4A66`): footer and dark structural fills.
 - **Mist** (`#E4F4FB`): pale cyan tint surfaces — highlights, info panels, selected rows.
+- **Club Green** (`#658F20`): contrast-safe display-text green deepened from the club logo; the original bright lime (`#88C038`) is decorative only.
+- **Club Purple** (`#842183`): club wordmark accents and the ampersand emblem.
+- **Club Plate** (`#E7F2D9`): pale green backing tint for the circular club emblem.
 - **Canvas** (`#F4F6F7`): page background.
 - **Card White** (`#FFFFFF`): cards, calendar cells, forms, content surfaces.
 - **Ink** (`#343434`): headings and primary text — the reference's soft near-black.

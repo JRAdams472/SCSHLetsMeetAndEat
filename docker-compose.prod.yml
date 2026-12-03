@@ -1,9 +1,9 @@
 # Production overlay: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
 # What changes versus the development stack:
-#   - Caddy fronts the site with automatic HTTPS (Let's Encrypt).
-#   - Backend and frontend no longer publish ports to the host — the only
-#     public entrypoint is Caddy on 80/443.
+#   - An internal Caddy upstream is added behind the separate VPS-wide public
+#     Caddy; the outer Caddy owns public TLS and ports 80/443.
+#   - Backend, frontend, and internal Caddy publish no ports to the host.
 #   - ENVIRONMENT defaults to production, which turns on HSTS at the backend
 #     and secure cookies.
 #   - Mailpit is removed: production email goes to a real SMTP relay, or
@@ -30,27 +30,35 @@ services:
   mailpit: !reset null
 
   caddy:
-    # Custom build: stock Caddy has no rate limiting and the request_body
-    # directive needs v2.10+. See deploy/Dockerfile.caddy.
+    # Internal application upstream behind the VPS-wide public Caddy. The
+    # custom build is still required for rate limiting and request_body.
+    image: meetandeat-caddy:local
     build:
       context: ./deploy
       dockerfile: Dockerfile.caddy
     container_name: meetandeat-caddy
-    environment:
-      - SITE_DOMAIN=${SITE_DOMAIN:?Set SITE_DOMAIN in .env, e.g. meetandeat.example.org}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+    # No host ports are published. The outer VPS-wide Caddy reaches this
+    # container through the dedicated meetandeat-edge network as meetandeat-caddy:80.
+    expose:
+      - "80"
     depends_on:
       frontend:
         condition: service_healthy
     restart: unless-stopped
+    networks:
+      - default
+      - edge
 
-volumes:
-  caddy-data:
-  caddy-config:
+networks:
+  # Dedicated application edge network. Create it once on the host before
+  # first launch:
+  #   docker network create meetandeat-edge
+  # Only the VPS-wide public Caddy and meetandeat-caddy should join it. Do not
+  # attach sibling application containers: this small trust boundary prevents
+  # them from reaching the internal upstream directly or forging rate-limit
+  # identity. No application host ports are needed or supported in production.
+  edge:
+    name: meetandeat-edge
+    external: true

@@ -6,10 +6,10 @@ import { canAdminister } from "@/lib/roles";
 import SignOutButton from "@/components/SignOutButton";
 
 /**
- * Calm site header: Lets Meet & Eat primary branding, Sun City Shadow Hills
- * as the secondary community identity, literal navigation labels, and the
- * current sign-in state. Auth state is resolved server-side by forwarding
- * the session cookie to the backend.
+ * Co-branded site header: the community mark leads at the far left, followed
+ * by a crisp typographic Lets Meet & Eat lockup derived from the club logo's
+ * green/purple palette. Auth state is resolved server-side by forwarding the
+ * session cookie to the backend.
  */
 export default async function SiteHeader({ currentPath = "/" }: { currentPath?: string }) {
   const cookieHeader = (await headers()).get("cookie") ?? "";
@@ -23,29 +23,31 @@ export default async function SiteHeader({ currentPath = "/" }: { currentPath?: 
   return (
     <header className="site-header">
       <div className="site-header-inner">
-        <Link href="/" className="brand" aria-label="Lets Meet and Eat home">
-          <Image
-            src="/lets-meet-eat-logo.png"
-            alt="Lets Meet & Eat club logo"
-            width={200}
-            height={200}
-            className="brand-logo"
-            priority
-          />
-        </Link>
-        <div className="brand-community">
-          <Image
-            src="/sun-city-shadow-hills-logo.png"
-            alt="Sun City Shadow Hills community logo"
-            width={350}
-            height={70}
-            className="brand-community-logo"
-          />
-          <span>
-            A club of the Sun City
-            <br />
-            Shadow Hills community
-          </span>
+        <div className="brand-cluster">
+          <div className="brand-community">
+            <Image
+              src="/sun-city-shadow-hills-logo.png"
+              alt="Sun City Shadow Hills community logo"
+              width={350}
+              height={70}
+              className="brand-community-logo"
+              priority
+            />
+          </div>
+          <span className="brand-separator" aria-hidden="true" />
+          <Link href="/" className="brand" aria-label="Lets Meet and Eat home">
+            <span className="brand-emblem" aria-hidden="true">
+              &amp;
+            </span>
+            <span className="brand-lockup">
+              <span className="brand-prefix">lets</span>
+              <span className="brand-wordmark">
+                <span className="brand-meet">Meet</span>
+                <span className="brand-amp">&amp;</span>
+                <span className="brand-eat">Eat</span>
+              </span>
+            </span>
+          </Link>
         </div>
         <nav className="site-nav" aria-label="Main navigation">
           <ul>

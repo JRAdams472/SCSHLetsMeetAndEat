@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +24,80 @@ import (
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/server"
 	"github.com/JRAdams472/SCSHLetsMeetAndEat/backend/internal/store"
 )
+
+// validateProductionConfig implements the fail-closed production perimeter:
+// unsafe or contradictory configuration must stop the boot before residents
+// can reach a half-configured site. In particular, email links must belong
+// to the public virtual host, rate limiting must know which proxy
+// addresses to trust, and enabling email requires complete SMTP settings.
+func validateProductionConfig(cfg config.Config) error {
+	if len(cfg.SessionSecret) < 32 {
+		return errors.New("SESSION_SECRET must be at least 32 characters in production")
+	}
+
+	u, err := url.Parse(cfg.PublicURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" ||
+		strings.HasPrefix(u.Host, "localhost") || strings.HasPrefix(u.Host, "127.") || u.Host == "[::1]" {
+		return fmt.Errorf("PUBLIC_URL must be the public https address of the site in production (got %q)", cfg.PublicURL)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return fmt.Errorf("PUBLIC_URL must be only the site's public https origin in production (got %q)", cfg.PublicURL)
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return fmt.Errorf("PUBLIC_URL must use the standard https port in production (got port %q)", port)
+	}
+
+	siteDomain := normalizeDomain(cfg.SiteDomain)
+	if siteDomain == "" {
+		return errors.New("SITE_DOMAIN must be set to the public virtual host in production")
+	}
+	publicHost := normalizeDomain(u.Hostname())
+	if siteDomain != publicHost {
+		return fmt.Errorf("SITE_DOMAIN %q must match the PUBLIC_URL host %q", cfg.SiteDomain, publicHost)
+	}
+
+	if len(cfg.TrustedProxies) == 0 {
+		return errors.New("TRUSTED_PROXIES must name the Docker proxy network in production")
+	}
+	for _, entry := range cfg.TrustedProxies {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			return errors.New("TRUSTED_PROXIES contains an empty entry")
+		}
+		if strings.Contains(entry, "/") {
+			if _, err := netip.ParsePrefix(entry); err != nil {
+				return fmt.Errorf("TRUSTED_PROXIES entry %q is not a valid CIDR range", entry)
+			}
+			continue
+		}
+		if _, err := netip.ParseAddr(entry); err != nil {
+			return fmt.Errorf("TRUSTED_PROXIES entry %q is not a valid IP address or CIDR range", entry)
+		}
+	}
+
+	if cfg.EmailEnabled {
+		if strings.TrimSpace(cfg.SMTPHost) == "" {
+			return errors.New("SMTP_HOST is required when EMAIL_ENABLED=true in production; set EMAIL_ENABLED=false to run without reminders")
+		}
+		if strings.TrimSpace(cfg.SMTPFrom) == "" {
+			return errors.New("SMTP_FROM is required when EMAIL_ENABLED=true in production")
+		}
+		port, err := strconv.Atoi(cfg.SMTPPort)
+		if err != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("SMTP_PORT must be a valid TCP port when EMAIL_ENABLED=true (got %q)", cfg.SMTPPort)
+		}
+		switch cfg.SMTPTLSMode {
+		case "none", "starttls", "tls":
+		default:
+			return fmt.Errorf("SMTP_TLS_MODE must be none, starttls, or tls (got %q)", cfg.SMTPTLSMode)
+		}
+	}
+	return nil
+}
+
+func normalizeDomain(value string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -39,18 +115,9 @@ func run() error {
 func runWithSignals(stop <-chan os.Signal) error {
 	cfg := config.Load()
 
-	if cfg.IsProduction() && len(cfg.SessionSecret) < 32 {
-		return errors.New("SESSION_SECRET must be at least 32 characters in production")
-	}
-
-	// In production the PUBLIC_URL goes into every email link members click.
-	// A localhost or insecure value is always a misconfiguration, so refuse
-	// to start rather than sending members broken or spoofable links.
 	if cfg.IsProduction() {
-		u, err := url.Parse(cfg.PublicURL)
-		if err != nil || u.Scheme != "https" || u.Host == "" ||
-			strings.HasPrefix(u.Host, "localhost") || strings.HasPrefix(u.Host, "127.") || u.Host == "[::1]" {
-			return fmt.Errorf("PUBLIC_URL must be the public https address of the site in production (got %q)", cfg.PublicURL)
+		if err := validateProductionConfig(cfg); err != nil {
+			return err
 		}
 	}
 
