@@ -1,7 +1,7 @@
 # Launch-readiness proof: post-remediation review
 
-Date: 2026-12-03  
-Branch: `MPE-327-launch-readiness-secondary-caddy`  
+Date: 2026-12-03
+Branch: `MPE-327-launch-readiness-secondary-caddy`
 Base reviewed: `main` at `c88a0dd`, after remediation PRs MPE-366 through MPE-369
 
 ## Verdict
