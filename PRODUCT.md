@@ -81,6 +81,10 @@ Decided implementation facts:
 Still undecided operationally:
 
 - Exact VPS/provider, public domain, and SMTP relay/provider.
+- Total uploaded-image growth policy: per-user/per-site quotas, retention or
+  pruning rules, or operator-monitored growth. Until decided, uploaded images
+  have per-file validation and size limits but no enforced total quota, and
+  their growth also enlarges encrypted backups.
 
 ## Brand Commitments
 
