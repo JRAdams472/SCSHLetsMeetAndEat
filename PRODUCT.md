@@ -71,6 +71,10 @@ Decided implementation facts:
 - Event and content images are site-hosted uploads. External image URLs are
   rejected so reading an event does not disclose visitor IP addresses to
   third parties.
+- Total uploaded-image growth is operator-monitored for now. Per-file validation
+  and size limits remain enforced, but there is no total quota or automatic
+  retention/pruning rule; operators monitor volume and backup growth and can
+  revisit quotas if usage becomes a problem.
 - When email delivery is disabled, identity verification and recovery use the
   documented operator-attested flow. An unverified email address is never
   silently treated as owned.
@@ -81,10 +85,6 @@ Decided implementation facts:
 Still undecided operationally:
 
 - Exact VPS/provider, public domain, and SMTP relay/provider.
-- Total uploaded-image growth policy: per-user/per-site quotas, retention or
-  pruning rules, or operator-monitored growth. Until decided, uploaded images
-  have per-file validation and size limits but no enforced total quota, and
-  their growth also enlarges encrypted backups.
 
 ## Brand Commitments
 
