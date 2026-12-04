@@ -111,9 +111,10 @@ at `/data` inside the backend container. Uploads live beside the database in
 - The deployment is single-replica; do not copy a development database into
   production.
 - Uploaded images are copied into every backup, so image growth increases both
-  volume usage and backup size. There is currently no total upload quota or
-  automatic retention/pruning policy; monitor disk use until that product
-  decision is made.
+  volume usage and backup size. The current product decision is
+  operator-monitored growth: no total upload quota or automatic
+  retention/pruning policy, so operators must monitor volume and backup disk
+  use and revisit quotas if growth becomes a problem.
 
 ## Production container hardening and capacity
 
