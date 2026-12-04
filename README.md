@@ -112,9 +112,11 @@ internet -> VPS-wide public Caddy -> meetandeat-caddy:80 -> frontend -> backend
 ```
 
 The outer Caddy owns public ports 80/443, TLS certificates, and virtual-host
-routing. MeetAndEat publishes no public application ports. Use
-`deploy/outer-caddy.example.conf` as the starting point for the outer Caddy's
-virtual-host block.
+routing. MeetAndEat publishes no public application ports. Its production
+containers run with bounded memory/CPU, read-only root filesystems, dropped
+capabilities, and bounded logs so one service cannot starve sibling
+applications on a small shared VPS. Use `deploy/outer-caddy.example.conf` as
+the starting point for the outer Caddy's virtual-host block.
 
 One-time VPS network setup:
 

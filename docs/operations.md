@@ -110,6 +110,32 @@ at `/data` inside the backend container. Uploads live beside the database in
 - Database files are gitignored and must never be committed.
 - The deployment is single-replica; do not copy a development database into
   production.
+- Uploaded images are copied into every backup, so image growth increases both
+  volume usage and backup size. There is currently no total upload quota or
+  automatic retention/pruning policy; monitor disk use until that product
+  decision is made.
+
+## Production container hardening and capacity
+
+The production overlay bounds every long-running container so one leaking or
+busy service is killed/restarted instead of starving sibling applications on a
+small shared VPS:
+
+| Service | Memory limit | CPU limit |
+| ------- | ------------ | --------- |
+| `backend` | 128M | 1.0 |
+| `frontend` | 256M | 1.5 |
+| `caddy` | 64M | 0.5 |
+
+The same overlay also gives each service a read-only root filesystem, drops
+all Linux capabilities, sets `no-new-privileges`, and uses tmpfs only for the
+scratch paths each runtime needs. The internal Caddy receives back only
+`NET_BIND_SERVICE` so it can bind container port 80. Container logs use bounded
+JSON files: 10 MB per file, three files per service.
+
+These are steady-state serving limits. Do not raise them merely to run backups:
+age passphrase encryption uses scrypt and needs a short-lived higher memory
+allowance. Use the separately bounded one-off backup/restore containers below.
 
 ## Encrypted backups
 
@@ -118,11 +144,28 @@ Backups are encrypted at rest with age in passphrase mode, keyed by
 encrypted artifact and is safe to copy off-site. Without `SESSION_SECRET`, the
 backup is unrecoverable noise.
 
-Create a backup against the live container:
+Create a backup against the live database with a separately bounded one-off
+container. Do not use `docker compose exec backend backup`: the serving
+container's 128 MB cap is below the memory age/scrypt encryption requires.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T backend backup
+docker run --rm \
+  --memory 384m --cpus 1.0 \
+  --network none \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --tmpfs /tmp \
+  -v meetandeat-sqlite-data:/data \
+  --env-file .env \
+  --entrypoint backup \
+  meetandeat-backend:local
 ```
+
+The live server can keep running; the backup uses SQLite's online snapshot
+support. If this job is ever killed at the higher allowance on a much larger
+future dataset, raise the one-off job's `--memory` value rather than weakening
+the always-on serving limit.
 
 Backups are written inside the data volume under `backups/` as
 `backup-<timestamp>.tar.gz.age`. Each archive contains a consistent SQLite
@@ -132,24 +175,39 @@ a week of daily runs.
 Example host cron entry:
 
 ```cron
-0 3 * * * cd /opt/meetandeat && docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T backend backup
+0 3 * * * cd /opt/meetandeat && docker run --rm --memory 384m --cpus 1.0 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp -v meetandeat-sqlite-data:/data --env-file .env --entrypoint backup meetandeat-backend:local
 ```
 
 The cron line alone does **not** provide off-site protection. Copy the encrypted
 `backup-*.tar.gz.age` files to separate storage and protect the copy's access
 credentials. Test restoration before launch and after any operational change.
 
-Always test restores in an isolated environment, never over the live volume:
+Always test restores in an isolated environment, never over the live volume.
+This one-off command decrypts into a tmpfs filesystem that disappears when the
+container exits, proving that the archive and passphrase are usable without
+creating a persistent copy:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T backend \
-  restore -backup /data/backups/<backup-file> -dest /tmp/restore-test
+docker run --rm \
+  --memory 384m --cpus 1.0 \
+  --network none \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --tmpfs /tmp \
+  -v meetandeat-sqlite-data:/data:ro \
+  --env-file .env \
+  --entrypoint sh \
+  meetandeat-backend:local \
+  -c 'restore -backup "$1" -dest /tmp/restore-test && test -s /tmp/restore-test/meetandeat.db && test -d /tmp/restore-test/uploads' \
+  sh /data/backups/<backup-file>
 ```
 
-The restore produces `meetandeat.db` and `uploads/` in the destination. Point a
-test stack at the restored data and confirm sign-in, events, images, and admin
-access before trusting the backup. After a suspected compromise, revoke sessions
-and rotate passwords/secrets; a restored backup contains older credentials.
+The restore produces `meetandeat.db` and `uploads/` in the destination. For a
+full rehearsal, restore into a disposable named volume, point an isolated test
+stack at it, and confirm sign-in, events, images, and admin access before
+trusting the backup. After a suspected compromise, revoke sessions and rotate
+passwords/secrets; a restored backup contains older credentials.
 
 ## Retention and privacy
 
