@@ -3,7 +3,7 @@ module github.com/JRAdams472/SCSHLetsMeetAndEat/backend
 go 1.27.4
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/yuin/goldmark v1.8.7
